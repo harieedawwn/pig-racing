@@ -337,16 +337,16 @@ function drawSoftOak(
   r: number,
   colors: { trunk: string; dark: string; mid: string; light: string },
 ): void {
-  const tw = Math.max(2, Math.round(r * 0.24));
-  const th = Math.max(5, Math.round(r * 0.68));
+  const tw = Math.max(2, Math.round(r * 0.22));
+  const th = Math.max(5, Math.round(r * 0.62));
   buf.fillRect(cx - Math.floor(tw / 2), baseY - th, tw, th + 2, colors.trunk);
   const cy = baseY - th - Math.round(r * 0.35);
 
   const lobes: ReadonlyArray<readonly [number, number, number, number]> = [
-    [cx - Math.round(r * 0.5), cy + Math.round(r * 0.14), Math.round(r * 0.56), Math.round(r * 0.44)],
-    [cx + Math.round(r * 0.48), cy + Math.round(r * 0.16), Math.round(r * 0.54), Math.round(r * 0.42)],
-    [cx, cy - Math.round(r * 0.3), Math.round(r * 0.64), Math.round(r * 0.48)],
-    [cx - Math.round(r * 0.2), cy - Math.round(r * 0.05), Math.round(r * 0.58), Math.round(r * 0.46)],
+    [cx - Math.round(r * 0.48), cy + Math.round(r * 0.14), Math.round(r * 0.56), Math.round(r * 0.44)],
+    [cx + Math.round(r * 0.46), cy + Math.round(r * 0.16), Math.round(r * 0.54), Math.round(r * 0.42)],
+    [cx, cy - Math.round(r * 0.28), Math.round(r * 0.64), Math.round(r * 0.48)],
+    [cx - Math.round(r * 0.18), cy - Math.round(r * 0.04), Math.round(r * 0.58), Math.round(r * 0.46)],
   ];
   for (const [lx, ly, rx, ry] of lobes) {
     buf.fillEllipse(lx, ly + 1, rx, ry, colors.dark);
@@ -354,9 +354,16 @@ function drawSoftOak(
   for (const [lx, ly, rx, ry] of lobes) {
     buf.fillEllipse(lx - 1, ly - 1, Math.max(2, rx - 2), Math.max(2, ry - 2), colors.mid);
   }
-  for (let i = 0; i < 3; i++) {
-    const [lx, ly, rx, ry] = lobes[i]!;
-    buf.fillEllipse(lx - 2, ly - 3, Math.max(2, rx - 4), Math.max(1, ry - 4), colors.light);
+  // Only paint broad soft crown highlights on larger midground lobes (no tiny bright cross-specks!)
+  if (r >= 13) {
+    for (let i = 0; i < 3; i++) {
+      const [lx, ly, rx, ry] = lobes[i]!;
+      const hrx = rx - 4;
+      const hry = ry - 3;
+      if (hrx >= 3 && hry >= 2) {
+        buf.fillEllipse(lx - 2, ly - 2, hrx, hry, colors.light);
+      }
+    }
   }
 }
 
@@ -369,7 +376,7 @@ function drawSoftConifer(
   colors: { trunk: string; dark: string; mid: string; light: string },
 ): void {
   const tw = Math.max(2, Math.floor(height * 0.1));
-  const th = Math.max(3, Math.floor(height * 0.16));
+  const th = Math.max(3, Math.floor(height * 0.15));
   buf.fillRect(cx - Math.floor(tw / 2), baseY - th, tw, th + 1, colors.trunk);
 
   const tiers = 4;
@@ -406,82 +413,72 @@ function drawSoftConifer(
   }
 }
 
-function drawDistantBarnAndSilo(
+/**
+ * Low-contrast atmospheric distant oak tree silhouette (2 soft hazy tones + muted stem)
+ * so far-away trees recede naturally into the horizon instead of popping visually.
+ */
+function drawAtmosphericFarOak(
   buf: PixelBuffer,
-  x: number,
+  cx: number,
   baseY: number,
-  wallHex: string,
-  roofHex: string,
-  siloHex: string,
-  litWindows = false,
+  r: number,
+  colors: { stem: string; body: string; rim: string },
 ): void {
-  // Silo
-  buf.fillRect(x + 25, baseY - 22, 8, 22, siloHex);
-  buf.fillEllipse(x + 29, baseY - 22, 4, 3, roofHex);
-  // Gambrel barn
-  buf.fillPolygon(
-    [
-      [x, baseY - 10],
-      [x + 5, baseY - 16],
-      [x + 12, baseY - 20],
-      [x + 19, baseY - 16],
-      [x + 24, baseY - 10],
-      [x + 24, baseY],
-      [x, baseY],
-    ],
-    wallHex,
-  );
-  // Roof silhouette edge
-  buf.fillPolygon(
-    [
-      [x - 1, baseY - 10],
-      [x + 5, baseY - 17],
-      [x + 12, baseY - 21],
-      [x + 19, baseY - 17],
-      [x + 25, baseY - 10],
-      [x + 22, baseY - 10],
-      [x + 12, baseY - 18],
-      [x + 2, baseY - 10],
-    ],
-    roofHex,
-  );
-  if (litWindows) {
-    buf.fillRect(x + 10, baseY - 13, 4, 3, PALETTE.bootYellowLight);
-    buf.fillRect(x + 5, baseY - 6, 3, 3, PALETTE.bootYellow);
-    buf.fillRect(x + 15, baseY - 6, 3, 3, PALETTE.bootYellow);
+  const tw = Math.max(1, Math.round(r * 0.18));
+  const th = Math.max(3, Math.round(r * 0.45));
+  buf.fillRect(cx - Math.floor(tw / 2), baseY - th, tw, th + 2, colors.stem);
+  const cy = baseY - th - Math.round(r * 0.32);
+
+  const lobes: ReadonlyArray<readonly [number, number, number, number]> = [
+    [cx - Math.round(r * 0.46), cy + Math.round(r * 0.14), Math.round(r * 0.54), Math.round(r * 0.42)],
+    [cx + Math.round(r * 0.44), cy + Math.round(r * 0.16), Math.round(r * 0.52), Math.round(r * 0.4)],
+    [cx, cy - Math.round(r * 0.24), Math.round(r * 0.62), Math.round(r * 0.46)],
+  ];
+  for (const [lx, ly, rx, ry] of lobes) {
+    buf.fillEllipse(lx, ly, rx, ry, colors.rim);
+  }
+  for (const [lx, ly, rx, ry] of lobes) {
+    buf.fillEllipse(lx + 1, ly + 1, Math.max(2, rx - 1), Math.max(2, ry - 1), colors.body);
   }
 }
 
-function drawDistantCottage(
+/**
+ * Low-contrast atmospheric distant conifer silhouette for hazy far ridges.
+ */
+function drawAtmosphericFarConifer(
   buf: PixelBuffer,
-  x: number,
+  cx: number,
   baseY: number,
-  wallHex: string,
-  roofHex: string,
-  lit: boolean,
+  height: number,
+  widthScale: number,
+  colors: { stem: string; body: string; rim: string },
 ): void {
-  // Chimney
-  buf.fillRect(x + 16, baseY - 20, 3, 8, roofHex);
-  // House body
-  buf.fillRect(x + 2, baseY - 10, 18, 10, wallHex);
-  // Pitched roof
-  buf.fillPolygon(
-    [
-      [x, baseY - 10],
-      [x + 11, baseY - 18],
-      [x + 22, baseY - 10],
-    ],
-    roofHex,
-  );
-  if (lit) {
-    // Cozy glowing golden farmhouse window pixels against overcast sky!
-    buf.fillRect(x + 5, baseY - 7, 3, 3, PALETTE.bootYellowLight);
-    buf.fillRect(x + 13, baseY - 7, 4, 3, PALETTE.bootYellowLight);
-    buf.set(x + 6, baseY - 6, '#FFF0B8');
-    buf.set(x + 14, baseY - 6, '#FFF0B8');
-    // Subtle chimney smoke puff
-    buf.fillEllipse(x + 18, baseY - 24, 3, 2, '#99A5AE', 140);
-    buf.fillEllipse(x + 21, baseY - 28, 4, 2, '#99A5AE', 100);
+  const tw = Math.max(1, Math.floor(height * 0.08));
+  const th = Math.max(2, Math.floor(height * 0.12));
+  buf.fillRect(cx - Math.floor(tw / 2), baseY - th, tw, th + 1, colors.stem);
+
+  const tiers = 3;
+  for (let t = tiers - 1; t >= 0; t--) {
+    const frac = t / (tiers - 1);
+    const top = Math.round(baseY - height + frac * height * 0.52);
+    const bot = Math.round(top + height * 0.38);
+    const hw = Math.max(3, Math.round((2.2 + frac * height * 0.28) * widthScale));
+    buf.fillPolygon(
+      [
+        [cx, top],
+        [cx - hw, bot],
+        [cx + hw, bot],
+      ],
+      colors.body,
+    );
+    buf.fillPolygon(
+      [
+        [cx, top],
+        [cx - hw + 1, bot - 1],
+        [cx - 1, bot - 1],
+      ],
+      colors.rim,
+    );
   }
 }
 
@@ -500,11 +497,9 @@ function drawDistantWindmill(buf: PixelBuffer, cx: number, baseY: number, hex: s
 }
 
 function drawHayrick(buf: PixelBuffer, cx: number, baseY: number, lightHex: string, midHex: string, darkHex: string): void {
-  // Traditional domed meadow haystack
   buf.fillEllipse(cx, baseY - 6, 13, 8, darkHex);
   buf.fillEllipse(cx - 1, baseY - 8, 11, 7, midHex);
   buf.fillEllipse(cx - 3, baseY - 10, 7, 4, lightHex);
-  // Wooden pole peaking slightly above stack
   buf.fillRect(cx, baseY - 17, 1, 5, PALETTE.woodDark);
 }
 
@@ -513,15 +508,14 @@ function drawCiderCrate(buf: PixelBuffer, x: number, baseY: number, woodLit: str
   buf.fillRect(x + 1, baseY - 8, 9, 2, woodLit);
   buf.fillRect(x + 1, baseY - 5, 9, 2, woodLit);
   buf.fillRect(x + 1, baseY - 2, 9, 1, woodLit);
-  // Tiny apples peeking over crate rim
   buf.fillRect(x + 2, baseY - 10, 2, 2, appleHex);
   buf.fillRect(x + 5, baseY - 11, 2, 2, appleHex);
   buf.fillRect(x + 8, baseY - 10, 2, 2, '#D99E38');
 }
 
 /**
- * Tileable FAR parallax layer (512x160): soft atmospheric hill ranges + biome landmarks.
- * Soft muted contrast so foreground pigs and hazards always read cleanly.
+ * Tileable FAR parallax layer (512x160): soft atmospheric hill ranges + low-contrast distant groves.
+ * Strictly zero distant houses and strictly low-contrast atmospheric perspective on far trees.
  */
 function buildFarParallaxTexture(biome: BiomeSpec): Texture {
   const w = 512;
@@ -547,39 +541,40 @@ function buildFarParallaxTexture(biome: BiomeSpec): Texture {
     }
   }
 
-  // Biome-specific distant ridge landmarks
+  // Subtle low-contrast distant foliage silhouettes tucked softly into the far ridge
   if (biome.id === 'golden_dusk') {
-    drawDistantBarnAndSilo(buf, 138, farRidgeAt(150) + 4, '#565A48', '#474A3C', '#5E6350');
-    drawDistantWindmill(buf, 398, farRidgeAt(398) + 2, '#535847', '#998972');
+    drawDistantWindmill(buf, 398, farRidgeAt(398) + 2, '#626854', '#8B8974');
+    const c = { stem: '#616855', body: '#666D59', rim: '#787E69' };
+    drawAtmosphericFarConifer(buf, 134, farRidgeAt(134) + 3, 15, 0.9, c);
+    drawAtmosphericFarOak(buf, 152, farRidgeAt(152) + 4, 9, c);
+    drawAtmosphericFarConifer(buf, 168, farRidgeAt(168) + 3, 13, 0.85, c);
   } else if (biome.id === 'morning_meadow') {
-    // Scattered muted red farm barns on the distant sunrise hills
-    drawDistantBarnAndSilo(buf, 118, farRidgeAt(130) + 5, '#965A52', '#7A6454', '#8B877A');
-    drawDistantBarnAndSilo(buf, 366, farRidgeAt(378) + 5, '#8F5750', '#736052', '#827E74');
+    const c = { stem: '#72878C', body: '#798E93', rim: '#8EA2A6' };
+    drawAtmosphericFarOak(buf, 122, farRidgeAt(122) + 4, 10, c);
+    drawAtmosphericFarOak(buf, 140, farRidgeAt(140) + 4, 8, c);
+    drawAtmosphericFarOak(buf, 372, farRidgeAt(372) + 4, 9, c);
   } else if (biome.id === 'autumn_orchard') {
-    drawDistantBarnAndSilo(buf, 206, farRidgeAt(218) + 4, '#7A5442', '#5F4536', '#8B7356');
-    // Distant warm gold/rust orchard clusters on far hill
+    const c = { stem: '#7A6C56', body: '#82715A', rim: '#96846A' };
     for (const [tx, r] of [
       [58, 9],
       [74, 11],
-      [338, 10],
-      [356, 12],
-      [452, 10],
+      [212, 9],
+      [228, 10],
+      [340, 10],
+      [356, 11],
+      [452, 9],
     ] as const) {
-      drawSoftOak(buf, tx, farRidgeAt(tx) + 4, r, {
-        trunk: '#5E4B39',
-        dark: '#82553B',
-        mid: '#A26D44',
-        light: '#C28D52',
-      });
+      drawAtmosphericFarOak(buf, tx, farRidgeAt(tx) + 4, r, c);
     }
   } else if (biome.id === 'country_overcast') {
-    // Cozy distant lit farmhouses & cottages with glowing warm windows!
-    drawDistantCottage(buf, 112, farRidgeAt(122) + 4, '#465258', '#364147', true);
-    drawDistantBarnAndSilo(buf, 278, farRidgeAt(290) + 5, '#4A5154', '#384045', '#525C61', true);
-    drawDistantCottage(buf, 424, farRidgeAt(434) + 4, '#445056', '#343F45', true);
+    const c = { stem: '#445359', body: '#4A5A60', rim: '#5B6C72' };
+    drawAtmosphericFarConifer(buf, 116, farRidgeAt(116) + 3, 16, 0.9, c);
+    drawAtmosphericFarConifer(buf, 132, farRidgeAt(132) + 3, 13, 0.85, c);
+    drawAtmosphericFarConifer(buf, 286, farRidgeAt(286) + 3, 17, 0.92, c);
+    drawAtmosphericFarOak(buf, 430, farRidgeAt(430) + 4, 10, c);
   }
 
-  // Morning Meadow gentle low mist bands floating between far & second ridge!
+  // Morning Meadow gentle low mist bands floating between far & second ridge
   if (biome.id === 'morning_meadow') {
     for (let x = 0; x < w; x++) {
       const mistTop = Math.round(70 + Math.sin((x / w) * Math.PI * 4) * 3);
@@ -602,31 +597,53 @@ function buildFarParallaxTexture(biome: BiomeSpec): Texture {
     }
   }
 
-  // Soft distant woodland clusters on the second ridge
-  const treeClusters =
+  // Low-contrast atmospheric woodland clusters on the second ridge (tightly matched to hill haze)
+  const secondColors =
     biome.id === 'autumn_orchard'
       ? [
-          { x: 36, type: 'oak', s: 10, c: { trunk: '#5C4430', dark: '#7D422E', mid: '#A35834', light: '#C8783E' } },
-          { x: 56, type: 'oak', s: 12, c: { trunk: '#5C4430', dark: '#8A672F', mid: '#B38838', light: '#D4AA4A' } },
-          { x: 266, type: 'oak', s: 11, c: { trunk: '#5C4430', dark: '#864830', mid: '#AE6138', light: '#CE8244' } },
-          { x: 286, type: 'oak', s: 9, c: { trunk: '#5C4430', dark: '#7A6B32', mid: '#9C8C3D', light: '#BDB04E' } },
-          { x: 432, type: 'oak', s: 12, c: { trunk: '#5C4430', dark: '#87442E', mid: '#AE5A35', light: '#D17D42' } },
+          { stem: '#706144', body: '#7C6648', rim: '#917A58' },
+          { stem: '#706144', body: '#82714A', rim: '#97855B' },
+        ]
+      : biome.id === 'morning_meadow'
+        ? [
+            { stem: '#617958', body: '#69835E', rim: '#7E9771' },
+            { stem: '#617958', body: '#6D8762', rim: '#829B75' },
+          ]
+        : biome.id === 'country_overcast'
+          ? [
+              { stem: '#384B3D', body: '#3D5142', rim: '#4E6352' },
+              { stem: '#384B3D', body: '#405545', rim: '#516756' },
+            ]
+          : [
+              { stem: '#4F5E3D', body: '#556542', rim: '#687850' },
+              { stem: '#4F5E3D', body: '#596A45', rim: '#6C7D53' },
+            ];
+
+  const ridge2Trees: ReadonlyArray<{ x: number; type: 'oak' | 'pine'; s: number; ci: number }> =
+    biome.id === 'autumn_orchard'
+      ? [
+          { x: 36, type: 'oak', s: 10, ci: 0 },
+          { x: 56, type: 'oak', s: 12, ci: 1 },
+          { x: 266, type: 'oak', s: 11, ci: 0 },
+          { x: 286, type: 'oak', s: 9, ci: 1 },
+          { x: 432, type: 'oak', s: 12, ci: 0 },
         ]
       : [
-          { x: 34, type: 'pine', s: 20, c: { trunk: '#463C30', dark: '#3D5037', mid: '#4D6342', light: '#61794F' } },
-          { x: 54, type: 'oak', s: 11, c: { trunk: '#463C30', dark: '#3F5438', mid: '#526A45', light: '#6A8354' } },
-          { x: 264, type: 'oak', s: 12, c: { trunk: '#463C30', dark: '#3E5238', mid: '#506744', light: '#668052' } },
-          { x: 288, type: 'pine', s: 23, c: { trunk: '#463C30', dark: '#384B33', mid: '#485E3F', light: '#5E764D' } },
-          { x: 426, type: 'pine', s: 21, c: { trunk: '#463C30', dark: '#3B4D35', mid: '#4C6241', light: '#60784E' } },
-          { x: 446, type: 'oak', s: 10, c: { trunk: '#463C30', dark: '#3F5337', mid: '#516944', light: '#698253' } },
+          { x: 34, type: 'pine', s: 19, ci: 0 },
+          { x: 54, type: 'oak', s: 11, ci: 1 },
+          { x: 264, type: 'oak', s: 12, ci: 0 },
+          { x: 288, type: 'pine', s: 22, ci: 1 },
+          { x: 426, type: 'pine', s: 20, ci: 0 },
+          { x: 446, type: 'oak', s: 10, ci: 1 },
         ];
 
-  for (const t of treeClusters) {
+  for (const t of ridge2Trees) {
     const gy = secondRidgeAt(t.x) + 3;
+    const col = secondColors[t.ci]!;
     if (t.type === 'oak') {
-      drawSoftOak(buf, t.x, gy, t.s, t.c);
+      drawAtmosphericFarOak(buf, t.x, gy, t.s, col);
     } else {
-      drawSoftConifer(buf, t.x, gy, t.s, 0.95, t.c);
+      drawAtmosphericFarConifer(buf, t.x, gy, t.s, 0.92, col);
     }
   }
 
@@ -634,8 +651,8 @@ function buildFarParallaxTexture(biome: BiomeSpec): Texture {
 }
 
 /**
- * Tileable MID parallax layer (512x150): handcrafted biome farm landmarks
- * (windmills, hayricks, autumn orchard rows, dry-stone walls, lit cottages, oak/pine clusters).
+ * Tileable MID parallax layer (512x150): handcrafted biome pastures, hayricks,
+ * orchard groves, dry-stone walls, cider crates, and varied oak/conifer clusters (zero houses).
  */
 function buildMidParallaxTexture(biome: BiomeSpec): Texture {
   const w = 512;
@@ -657,23 +674,20 @@ function buildMidParallaxTexture(biome: BiomeSpec): Texture {
 
   // Biome-specific mid-ground fence OR dry-stone wall
   if (biome.id === 'autumn_orchard') {
-    // Weathered low dry-stone field wall running smoothly along the orchard slope
     for (let x = 0; x < w; x++) {
       const gy = ridgeAt(x);
       buf.fillRect(x, gy - 6, 1, 7, '#645D54');
-      const stoneTop = (Math.floor(x / 7) % 2 === 0 ? 0 : 1);
+      const stoneTop = Math.floor(x / 7) % 2 === 0 ? 0 : 1;
       buf.set(x, gy - 6 + stoneTop, '#9A9182');
       buf.set(x, gy - 5 + stoneTop, '#827A6E');
       if (x % 7 === 0) buf.fillRect(x, gy - 5, 1, 5, '#4A443D');
       if ((x + 3) % 9 === 0) buf.set(x, gy - 2, '#4A443D');
     }
-    // Stacked wooden cider crates along the stone wall
     for (const cx of [144, 158, 396]) {
       const gy = ridgeAt(cx) + 1;
       drawCiderCrate(buf, cx, gy, '#A8744B', '#5F3B24', '#B4493E');
     }
   } else {
-    // Classic rustic split-rail pasture fence
     for (let x = 0; x < w; x++) {
       const gy = ridgeAt(x);
       buf.set(x, gy - 6, biome.fenceLight);
@@ -688,74 +702,72 @@ function buildMidParallaxTexture(biome: BiomeSpec): Texture {
     }
   }
 
-  // Biome-specific mid-ground hero landmarks & varied tree groves
+  // Biome-specific mid-ground landmarks & softer cohesive tree groves
   if (biome.id === 'golden_dusk') {
-    drawDistantWindmill(buf, 198, ridgeAt(198) + 2, '#4E3929', '#C8AF8A');
+    drawDistantWindmill(buf, 198, ridgeAt(198) + 2, '#574333', '#B8A280');
     drawSoftOak(buf, 88, ridgeAt(88) + 3, 16, {
-      trunk: '#4E3524',
-      dark: '#314526',
-      mid: '#445E2F',
-      light: '#64803E',
+      trunk: '#523C2B',
+      dark: '#394D2B',
+      mid: '#4C6635',
+      light: '#647E42',
     });
     drawSoftConifer(buf, 114, ridgeAt(114) + 3, 30, 0.96, {
-      trunk: '#3E2B1E',
-      dark: '#263822',
-      mid: '#344B2B',
-      light: '#496336',
+      trunk: '#433124',
+      dark: '#2D4026',
+      mid: '#3B5230',
+      light: '#4E673B',
     });
     drawSoftOak(buf, 344, ridgeAt(344) + 3, 18, {
-      trunk: '#4E3524',
-      dark: '#314526',
-      mid: '#445E2F',
-      light: '#64803E',
+      trunk: '#523C2B',
+      dark: '#394D2B',
+      mid: '#4C6635',
+      light: '#647E42',
     });
     drawSoftConifer(buf, 374, ridgeAt(374) + 3, 34, 1.06, {
-      trunk: '#3E2B1E',
-      dark: '#263822',
-      mid: '#344B2B',
-      light: '#496336',
+      trunk: '#433124',
+      dark: '#2D4026',
+      mid: '#3B5230',
+      light: '#4E673B',
     });
     drawSoftOak(buf, 402, ridgeAt(402) + 3, 13, {
-      trunk: '#4E3524',
-      dark: '#314526',
-      mid: '#445E2F',
-      light: '#64803E',
+      trunk: '#523C2B',
+      dark: '#394D2B',
+      mid: '#4C6635',
+      light: '#647E42',
     });
   } else if (biome.id === 'morning_meadow') {
-    // Stacked golden hayricks + leafy morning oaks + distant red barn
-    drawHayrick(buf, 168, ridgeAt(168) + 3, '#E8C87A', '#C9A14E', '#987431');
-    drawHayrick(buf, 196, ridgeAt(196) + 4, '#E8C87A', '#C9A14E', '#987431');
-    drawHayrick(buf, 434, ridgeAt(434) + 3, '#E8C87A', '#C9A14E', '#987431');
+    drawHayrick(buf, 168, ridgeAt(168) + 3, '#E4C57A', '#C8A254', '#9B7A39');
+    drawHayrick(buf, 196, ridgeAt(196) + 4, '#E4C57A', '#C8A254', '#9B7A39');
+    drawHayrick(buf, 434, ridgeAt(434) + 3, '#E4C57A', '#C8A254', '#9B7A39');
     drawSoftOak(buf, 78, ridgeAt(78) + 3, 18, {
-      trunk: '#5E422E',
-      dark: '#3C582B',
-      mid: '#567838',
-      light: '#789C4A',
+      trunk: '#634A36',
+      dark: '#466233',
+      mid: '#5D7F40',
+      light: '#779A4F',
     });
     drawSoftOak(buf, 108, ridgeAt(108) + 3, 14, {
-      trunk: '#5E422E',
-      dark: '#3C582B',
-      mid: '#567838',
-      light: '#789C4A',
+      trunk: '#634A36',
+      dark: '#466233',
+      mid: '#5D7F40',
+      light: '#779A4F',
     });
     drawSoftOak(buf, 324, ridgeAt(324) + 3, 19, {
-      trunk: '#5E422E',
-      dark: '#3C582B',
-      mid: '#567838',
-      light: '#789C4A',
+      trunk: '#634A36',
+      dark: '#466233',
+      mid: '#5D7F40',
+      light: '#779A4F',
     });
     drawSoftOak(buf, 358, ridgeAt(358) + 3, 15, {
-      trunk: '#5E422E',
-      dark: '#3C582B',
-      mid: '#567838',
-      light: '#789C4A',
+      trunk: '#634A36',
+      dark: '#466233',
+      mid: '#5D7F40',
+      light: '#779A4F',
     });
   } else if (biome.id === 'autumn_orchard') {
-    // Rust, burnt-orange & harvest-gold orchard trees in rhythmic rows
     const orchardPalette = [
-      { trunk: '#593A26', dark: '#783324', mid: '#A64A31', light: '#CB6A40' }, // Rust red
-      { trunk: '#593A26', dark: '#8A4E22', mid: '#BF7034', light: '#DF9445' }, // Burnt orange
-      { trunk: '#593A26', dark: '#8B6824', mid: '#BA9035', light: '#DFB952' }, // Harvest gold
+      { trunk: '#634935', dark: '#854330', mid: '#A6563B', light: '#C2714A' },
+      { trunk: '#634935', dark: '#935B30', mid: '#BA763F', light: '#D49250' },
+      { trunk: '#634935', dark: '#927332', mid: '#B69240', light: '#D1B158' },
     ] as const;
     const orchardXs = [62, 102, 224, 264, 304, 352, 444, 482];
     for (let i = 0; i < orchardXs.length; i++) {
@@ -764,37 +776,47 @@ function buildMidParallaxTexture(biome: BiomeSpec): Texture {
       drawSoftOak(buf, tx, ridgeAt(tx) + 3, 14 + (i % 3) * 2, col);
     }
   } else if (biome.id === 'country_overcast') {
-    // Cozy warm-lit farm cottage + lush mossy oaks & dark pines
-    drawDistantCottage(buf, 226, ridgeAt(236) + 2, '#535A5C', '#3A4044', true);
     drawSoftConifer(buf, 74, ridgeAt(74) + 3, 34, 0.92, {
-      trunk: '#33271F',
-      dark: '#20331F',
-      mid: '#2E472A',
-      light: '#405E36',
+      trunk: '#3A312A',
+      dark: '#273A26',
+      mid: '#344D31',
+      light: '#44613C',
     });
     drawSoftOak(buf, 104, ridgeAt(104) + 3, 17, {
-      trunk: '#3E3026',
-      dark: '#243820',
-      mid: '#344F2B',
-      light: '#486938',
+      trunk: '#44372E',
+      dark: '#2B4028',
+      mid: '#395433',
+      light: '#4B693E',
+    });
+    drawSoftOak(buf, 224, ridgeAt(224) + 3, 15, {
+      trunk: '#44372E',
+      dark: '#2B4028',
+      mid: '#395433',
+      light: '#4B693E',
+    });
+    drawSoftConifer(buf, 250, ridgeAt(250) + 3, 29, 0.9, {
+      trunk: '#3A312A',
+      dark: '#273A26',
+      mid: '#344D31',
+      light: '#44613C',
     });
     drawSoftOak(buf, 344, ridgeAt(344) + 3, 18, {
-      trunk: '#3E3026',
-      dark: '#243820',
-      mid: '#344F2B',
-      light: '#486938',
+      trunk: '#44372E',
+      dark: '#2B4028',
+      mid: '#395433',
+      light: '#4B693E',
     });
     drawSoftConifer(buf, 376, ridgeAt(376) + 3, 36, 1.04, {
-      trunk: '#33271F',
-      dark: '#20331F',
-      mid: '#2E472A',
-      light: '#405E36',
+      trunk: '#3A312A',
+      dark: '#273A26',
+      mid: '#344D31',
+      light: '#44613C',
     });
     drawSoftConifer(buf, 400, ridgeAt(400) + 3, 27, 0.88, {
-      trunk: '#33271F',
-      dark: '#20331F',
-      mid: '#2E472A',
-      light: '#405E36',
+      trunk: '#3A312A',
+      dark: '#273A26',
+      mid: '#344D31',
+      light: '#44613C',
     });
   }
 

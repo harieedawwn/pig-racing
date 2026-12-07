@@ -173,13 +173,17 @@ function drawOakTree(
     buf.fillEllipse(cx + 2, baseY + 1, Math.round(radius * 0.92), Math.max(3, Math.round(radius * 0.24)), PALETTE.grassDeep, 155);
   }
 
-  // Trunk with subtle root flare
-  const trunkColor = distant ? '#3C3227' : PALETTE.woodDark;
-  const trunkLit = distant ? '#4F4232' : PALETTE.woodLight;
-  const trunkOutline = distant ? '#2C2A22' : PALETTE.outline;
-  buf.fillRect(cx - Math.floor(trunkW / 2) - 1, baseY - trunkH - 3, trunkW + 2, trunkH + 4, trunkOutline);
-  buf.fillRect(cx - Math.floor(trunkW / 2), baseY - trunkH - 2, trunkW, trunkH + 2, trunkColor);
-  buf.fillRect(cx - Math.floor(trunkW / 2), baseY - trunkH - 2, Math.max(1, Math.floor(trunkW / 2)), trunkH + 1, trunkLit);
+  // Trunk with subtle root flare (low-contrast muted tone for distant ridge trees)
+  const trunkColor = distant ? '#4A4E3B' : PALETTE.woodDark;
+  const trunkLit = distant ? '#565A45' : PALETTE.woodLight;
+  const trunkOutline = distant ? '#454C38' : PALETTE.outline;
+  if (distant) {
+    buf.fillRect(cx - Math.floor(trunkW / 2), baseY - trunkH - 1, trunkW, trunkH + 2, trunkColor);
+  } else {
+    buf.fillRect(cx - Math.floor(trunkW / 2) - 1, baseY - trunkH - 3, trunkW + 2, trunkH + 4, trunkOutline);
+    buf.fillRect(cx - Math.floor(trunkW / 2), baseY - trunkH - 2, trunkW, trunkH + 2, trunkColor);
+    buf.fillRect(cx - Math.floor(trunkW / 2), baseY - trunkH - 2, Math.max(1, Math.floor(trunkW / 2)), trunkH + 1, trunkLit);
+  }
 
   // Overlapping asymmetrical leaf lobes
   const lean = v % 2 === 0 ? -1 : 1;
@@ -191,11 +195,11 @@ function drawOakTree(
     [cx + Math.round(radius * 0.24), canopyY + Math.round(radius * 0.06), Math.round(radius * 0.6), Math.round(radius * 0.48)],
   ];
 
-  const shadowHex = distant ? '#31422A' : PALETTE.pineDark;
-  const darkHex = distant ? '#3D5231' : PALETTE.grassDeep;
-  const midHex = distant ? '#4E653A' : PALETTE.grassDark;
-  const lightHex = distant ? '#637A45' : PALETTE.grassLight;
-  const brightHex = distant ? '#768D50' : PALETTE.grassBright;
+  const shadowHex = distant ? '#485A3B' : PALETTE.pineDark;
+  const darkHex = distant ? '#4F6340' : PALETTE.grassDeep;
+  const midHex = distant ? '#5B7047' : PALETTE.grassDark;
+  const lightHex = distant ? '#697E51' : PALETTE.grassLight;
+  const brightHex = distant ? '#697E51' : PALETTE.grassBright;
 
   // Outline / outer rim
   if (!distant) {
@@ -216,12 +220,19 @@ function drawOakTree(
   for (const [lx, ly, rx, ry] of lobes) {
     buf.fillEllipse(lx - 2, ly - 2, Math.max(2, rx - 3), Math.max(2, ry - 3), midHex);
   }
-  // Sunlit crown clusters (top 3 lobes catch golden-dusk sun)
-  for (let i = 0; i < 4; i++) {
-    const [lx, ly, rx, ry] = lobes[i]!;
-    buf.fillEllipse(lx - 3, ly - 3, Math.max(2, rx - 5), Math.max(2, ry - 4), lightHex);
-    if (i === 2 || i === 3) {
-      buf.fillEllipse(lx - 4, ly - 4, Math.max(2, rx - 7), Math.max(1, ry - 6), brightHex);
+  // Sunlit crown clusters (soft atmospheric rim for distant, rich golden-dusk highlights for near)
+  if (!distant) {
+    for (let i = 0; i < 4; i++) {
+      const [lx, ly, rx, ry] = lobes[i]!;
+      buf.fillEllipse(lx - 3, ly - 3, Math.max(2, rx - 5), Math.max(2, ry - 4), lightHex);
+      if (i === 2 || i === 3) {
+        buf.fillEllipse(lx - 4, ly - 4, Math.max(2, rx - 7), Math.max(1, ry - 6), brightHex);
+      }
+    }
+  } else {
+    for (let i = 2; i < 4; i++) {
+      const [lx, ly, rx, ry] = lobes[i]!;
+      buf.fillEllipse(lx - 2, ly - 2, Math.max(2, rx - 4), Math.max(2, ry - 4), lightHex);
     }
   }
 }
@@ -248,12 +259,12 @@ function drawOrganicPine(
   if (!distant) {
     buf.fillEllipse(cx + 1, baseY + 1, Math.max(5, Math.round(height * 0.25 * widthScale)), 3, PALETTE.grassDeep, 145);
   }
-  buf.fillRect(cx - Math.floor(trunkW / 2), baseY - trunkH, trunkW, trunkH + 1, distant ? '#362D24' : PALETTE.woodDeep);
+  buf.fillRect(cx - Math.floor(trunkW / 2), baseY - trunkH, trunkW, trunkH + 1, distant ? '#49523D' : PALETTE.woodDeep);
 
-  const deepHex = distant ? '#2C3D28' : shade === 'dark' ? '#192817' : PALETTE.pineDark;
-  const midHex = distant ? '#3A4F31' : shade === 'dark' ? PALETTE.pineDark : PALETTE.pineMid;
-  const litHex = distant ? '#4E653C' : shade === 'warm' ? PALETTE.grassDark : PALETTE.pineLight;
-  const rimHex = distant ? '#627848' : PALETTE.grassMid;
+  const deepHex = distant ? '#43553A' : shade === 'dark' ? '#192817' : PALETTE.pineDark;
+  const midHex = distant ? '#4E6241' : shade === 'dark' ? PALETTE.pineDark : PALETTE.pineMid;
+  const litHex = distant ? '#5D724B' : shade === 'warm' ? PALETTE.grassDark : PALETTE.pineLight;
+  const rimHex = distant ? '#647950' : PALETTE.grassMid;
 
   const tiers = Math.max(4, Math.min(7, Math.floor(height / 8) + 1));
   for (let t = tiers - 1; t >= 0; t--) {
@@ -373,20 +384,6 @@ function drawBarrel(buf: PixelBuffer, cx: number, baseY: number): void {
   buf.fillRect(cx - 4, baseY - 4, 8, 1, PALETTE.ironDark);
   buf.set(cx - 3, baseY - 8, PALETTE.ironLight);
   buf.set(cx - 3, baseY - 4, PALETTE.ironLight);
-}
-
-function drawDistantShed(buf: PixelBuffer, x: number, y: number): void {
-  buf.fillRect(x, y + 6, 18, 11, PALETTE.outline);
-  buf.fillRect(x + 1, y + 7, 10, 9, PALETTE.barnRedDark);
-  buf.fillRect(x + 11, y + 7, 6, 9, PALETTE.barnRedShadow);
-  const roof: Array<[number, number]> = [
-    [x - 1, y + 7],
-    [x + 6, y],
-    [x + 15, y + 1],
-    [x + 19, y + 7],
-  ];
-  buf.fillPolygon(roof, PALETTE.roofDark);
-  buf.strokePolygon(roof, PALETTE.outline);
 }
 
 /**
@@ -847,11 +844,8 @@ function buildWorldTexture(): Texture {
     }
   }
 
-  // Tiny distant shed on far-left hill
-  drawDistantShed(buf, 92, HORIZON_Y - 6);
-
-  // 3) Continuous undulating distant treeline + varied overlapping organic oak & pine groves!
-  drawDistantTreeline(buf, 0, 88, (x) => midRidgeAt(x) + 4);
+  // 3) Continuous undulating distant treeline + varied low-contrast distant oak & pine groves
+  drawDistantTreeline(buf, 0, 106, (x) => midRidgeAt(x) + 4);
   drawDistantTreeline(buf, 314, WORLD_W - 1, (x) => midRidgeAt(x) + 3);
 
   // West distant grove (varied oaks + varied pines)
