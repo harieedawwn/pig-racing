@@ -1,9 +1,10 @@
 import { foleyAudio } from '../audio/foley';
+import { HEAT_POINTS_BY_PLACE, type CupRacerState } from '../game/matchState';
 import { PALETTE } from '../palette';
-import { getPlayerTag, PIG_ARCHETYPES, type PigArchetypeId } from '../race/archetypes';
 import type { CameraFocusMode } from '../race/RaceCamera';
 import type { RaceResultEntry } from '../race/RaceSimulation';
 import type { RaceHudSnapshot } from '../scene/RaceScene';
+import { getItemIconId, getMoveIconId, renderBarnIconSvg } from './barnIcons';
 import {
   renderPixelIconSvg,
   renderPixelTextSvg,
@@ -11,12 +12,12 @@ import {
   type PixelIconName,
 } from './pixelSvg';
 
-const ARCHETYPE_ICON: Record<PigArchetypeId, PixelIconName> = {
-  trotter: 'pig-trotter',
-  rocket: 'pig-rocket',
-  hopper: 'pig-hopper',
-  roller: 'pig-roller',
-};
+const SLOT_PIG_ICONS: readonly PixelIconName[] = [
+  'pig-trotter',
+  'pig-rocket',
+  'pig-hopper',
+  'pig-roller',
+];
 
 const ORDINALS = ['1ST', '2ND', '3RD', '4TH'] as const;
 
@@ -24,20 +25,23 @@ export interface RaceHudCallbacks {
   readonly onFocusCamera: (mode: CameraFocusMode) => void;
   readonly onCycleCamera: () => void;
   readonly onRestartSameSeed: () => void;
-  readonly onNewSeedRace: () => void;
+  readonly onHeatCompleted: (results: readonly RaceResultEntry[]) => void;
+  readonly onNextHeat: () => void;
+  readonly onRematch: () => void;
   readonly onReturnMenu: () => void;
 }
 
 /**
- * Minimal diegetic Race HUD & Finish Results Board:
- * - Top wooden progress rail with Barn, Checkered Flag, and 4 live sliding pig pins
- * - Compact P1..Pn / BOT roster badges (zero prose, zero floating callouts)
- * - Top-right 48x48px+ wooden peg buttons (Sound, Camera, Restart, Menu)
- * - Nailed wooden Finish Results Board with 1ST-4TH times + AGAIN / MENU planks
+ * Minimal diegetic Race HUD + HEAT_RESULTS + CUP_PODIUM boards:
+ * - Supports 2–4 custom-named racers with cumulative Cup points (4/3/2/1 per heat)
+ * - Top wooden progress rail (Barn -> sliding pig pins -> Flag) + custom name roster chips
+ * - Top-right 48x48px+ wooden peg controls (Sound, Camera, Restart, Menu)
  */
 export class RaceHUD {
   private readonly root: HTMLElement;
-  private readonly humanPlayers: number;
+  private readonly roster: readonly CupRacerState[];
+  private readonly heatIndex: number;
+  private readonly heatsTotal: number;
   private readonly callbacks: RaceHudCallbacks;
 
   private pinButtons: HTMLButtonElement[] = [];
@@ -48,10 +52,19 @@ export class RaceHUD {
 
   private currentCameraMode: CameraFocusMode = 'pack';
   private resultsRendered = false;
+  private podiumShown = false;
 
-  constructor(root: HTMLElement, humanPlayers: number, callbacks: RaceHudCallbacks) {
+  constructor(
+    root: HTMLElement,
+    roster: readonly CupRacerState[],
+    heatIndex: number,
+    heatsTotal: number,
+    callbacks: RaceHudCallbacks,
+  ) {
     this.root = root;
-    this.humanPlayers = humanPlayers;
+    this.roster = roster;
+    this.heatIndex = heatIndex;
+    this.heatsTotal = heatsTotal;
     this.callbacks = callbacks;
     this.mountBaseMarkup();
     window.addEventListener('keydown', this.onKeyDown);
@@ -73,44 +86,45 @@ export class RaceHUD {
   private mountBaseMarkup(): void {
     const muted = foleyAudio.isMuted();
 
-    const pinsHtml = PIG_ARCHETYPES.map((spec) => {
-      const icon = ARCHETYPE_ICON[spec.id];
-      const tag = getPlayerTag(spec.index, this.humanPlayers);
-      return `
-        <button
-          type="button"
-          id="pin-pig-${spec.index}"
-          class="rail-pin-btn"
-          data-pig="${spec.index}"
-          aria-label="Focus ${tag}"
-          title="Focus ${tag}"
-          style="left: 0%;"
-        >
-          <span class="rail-pin-frame" style="background-color: ${spec.accentHex};">
-            ${renderPixelIconSvg(icon, 18)}
-          </span>
-        </button>
-      `;
-    }).join('');
+    const pinsHtml = this.roster
+      .map((racer, idx) => {
+        const icon = SLOT_PIG_ICONS[racer.slotIndex] ?? 'pig';
+        return `
+          <button
+            type="button"
+            id="pin-pig-${idx}"
+            class="rail-pin-btn"
+            data-pig="${idx}"
+            aria-label="Focus ${racer.name}"
+            title="Focus ${racer.name}"
+            style="left: 0%;"
+          >
+            <span class="rail-pin-frame" style="background-color: ${racer.accentHex};">
+              ${renderPixelIconSvg(icon, 18)}
+            </span>
+          </button>
+        `;
+      })
+      .join('');
 
-    const rosterHtml = PIG_ARCHETYPES.map((spec) => {
-      const tag = getPlayerTag(spec.index, this.humanPlayers);
-      const isHuman = spec.index < this.humanPlayers;
-      return `
-        <span
-          class="roster-chip${isHuman ? ' is-human' : ''}"
-          data-roster-pig="${spec.index}"
-          aria-label="${tag}"
-        >
-          <span class="roster-swatch" style="background-color: ${spec.accentHex};"></span>
-          ${renderPixelTextSvg(tag, {
-            fill: isHuman ? PALETTE.creamLight : PALETTE.creamDark,
-            scale: 1,
-            letterSpacing: 1,
-          })}
-        </span>
-      `;
-    }).join('');
+    const rosterHtml = this.roster
+      .map(
+        (racer, idx) => `
+          <span
+            class="roster-chip${racer.isHuman ? ' is-human' : ''}"
+            data-roster-pig="${idx}"
+            aria-label="${racer.name}"
+          >
+            <span class="roster-swatch" style="background-color: ${racer.accentHex};"></span>
+            ${renderPixelTextSvg(racer.name, {
+              fill: racer.isHuman ? PALETTE.creamLight : PALETTE.creamMid,
+              scale: 1,
+              letterSpacing: 1,
+            })}
+          </span>
+        `,
+      )
+      .join('');
 
     this.root.innerHTML = `
       <div class="race-hud-top">
@@ -189,7 +203,6 @@ export class RaceHUD {
     this.camBadgeEl = this.root.querySelector<HTMLElement>('#cam-mode-pip');
     this.resultsHost = this.root.querySelector<HTMLElement>('#race-results-host');
 
-    // Bind control listeners once (zero DOM re-binding churn!)
     for (const pin of this.pinButtons) {
       pin.addEventListener('click', () => {
         const idx = Number(pin.dataset.pig) as 0 | 1 | 2 | 3;
@@ -232,7 +245,6 @@ export class RaceHUD {
   public update(snapshot: RaceHudSnapshot): void {
     this.currentCameraMode = snapshot.cameraMode;
 
-    // 1) Slide each color-coded pig pin smoothly along the wooden rail
     for (let i = 0; i < snapshot.pigs.length; i++) {
       const pig = snapshot.pigs[i]!;
       const btn = this.pinButtons[i];
@@ -243,39 +255,42 @@ export class RaceHUD {
       btn.style.zIndex = snapshot.cameraMode === i ? '12' : String(4 + Math.round(pig.progress * 4));
     }
 
-    // 2) Highlight focused pig in roster strip & camera peg pip
     for (let i = 0; i < this.rosterTags.length; i++) {
       this.rosterTags[i]!.classList.toggle('is-focused', snapshot.cameraMode === i);
     }
+
     if (this.camBadgeEl) {
       if (snapshot.cameraMode === 'pack') {
         this.camBadgeEl.style.backgroundColor = PALETTE.creamLight;
       } else {
-        const spec = PIG_ARCHETYPES[snapshot.cameraMode]!;
-        this.camBadgeEl.style.backgroundColor = spec.accentLightHex;
+        const focused = this.roster[snapshot.cameraMode];
+        this.camBadgeEl.style.backgroundColor = focused?.accentLightHex ?? PALETTE.creamLight;
       }
     }
 
-    // 3) Render Finish Results Board cleanly once the race concludes
     if (snapshot.phase === 'finished' && !this.resultsRendered && snapshot.results.length > 0) {
       this.resultsRendered = true;
-      this.renderResultsBoard(snapshot.results);
+      this.callbacks.onHeatCompleted(snapshot.results);
+      this.renderHeatResultsBoard(snapshot.results);
     }
   }
 
-  private renderResultsBoard(results: readonly RaceResultEntry[]): void {
+  private renderHeatResultsBoard(results: readonly RaceResultEntry[]): void {
     if (!this.resultsHost) return;
+    const isFinalHeat = this.heatIndex >= this.heatsTotal;
 
     const rowsHtml = results
       .map((entry, idx) => {
-        const spec = PIG_ARCHETYPES[entry.pigIndex]!;
-        const icon = ARCHETYPE_ICON[entry.archetypeId];
+        const racer = this.roster.find((r) => r.slotIndex === entry.slotIndex);
+        const icon = SLOT_PIG_ICONS[entry.slotIndex] ?? 'pig';
         const ord = ORDINALS[idx] ?? `${idx + 1}TH`;
         const isWinner = idx === 0;
+        const earned = HEAT_POINTS_BY_PLACE[idx] ?? 1;
+        const totalPts = racer?.points ?? earned;
         const timeStr = `${entry.finishTimeSec.toFixed(1)}S`;
 
         return `
-          <div class="result-row${isWinner ? ' is-winner' : ''}">
+          <div class="result-row result-row--cup${isWinner ? ' is-winner' : ''}">
             <span class="result-place">
               ${renderPixelTextSvg(ord, {
                 fill: isWinner ? PALETTE.bootYellowLight : PALETTE.creamMid,
@@ -285,34 +300,51 @@ export class RaceHUD {
               <span class="sr-only">${ord}</span>
             </span>
 
-            <span class="result-pig-icon" style="background-color: ${spec.accentHex};" aria-hidden="true">
+            <span class="result-pig-icon" style="background-color: ${entry.accentHex};" aria-hidden="true">
               ${renderPixelIconSvg(icon, 24)}
             </span>
 
-            <span class="result-tag">
-              ${renderPixelTextSvg(entry.tag, {
+            <span class="result-identity">
+              ${renderPixelTextSvg(entry.name, {
                 fill: isWinner || entry.isHuman ? PALETTE.creamLight : PALETTE.creamMid,
                 scale: 2,
                 letterSpacing: 1,
               })}
-              <span class="sr-only">${entry.tag}</span>
+              <span class="result-gear-mini" aria-hidden="true">
+                ${renderBarnIconSvg(getMoveIconId(entry.moveId), 14)}
+                ${renderBarnIconSvg(getItemIconId(entry.itemId), 14)}
+              </span>
             </span>
 
             <span class="result-time">
               ${renderPixelTextSvg(timeStr, {
                 fill: isWinner ? PALETTE.bootYellowLight : PALETTE.creamLight,
+                scale: 1,
+                letterSpacing: 1,
+              })}
+            </span>
+
+            <span class="result-pts-pill">
+              ${renderPixelTextSvg(`+${earned}`, {
+                fill: PALETTE.bootYellowLight,
+                scale: 1,
+                letterSpacing: 1,
+              })}
+              ${renderPixelTextSvg(`${totalPts}`, {
+                fill: PALETTE.creamLight,
                 scale: 2,
                 letterSpacing: 1,
               })}
-              <span class="sr-only">${timeStr}</span>
             </span>
           </div>
         `;
       })
       .join('');
 
+    const primaryLabel = isFinalHeat ? 'PODIUM' : 'NEXT HEAT';
+
     this.resultsHost.innerHTML = `
-      <div class="wood-overlay wood-overlay--results" id="results-overlay" role="dialog" aria-modal="true" aria-label="Race Results">
+      <div class="wood-overlay wood-overlay--results" id="results-overlay" role="dialog" aria-modal="true" aria-label="Heat Results">
         <div class="wood-board wood-board--results">
           <span class="nail nail--tl" aria-hidden="true"></span>
           <span class="nail nail--tr" aria-hidden="true"></span>
@@ -320,12 +352,16 @@ export class RaceHUD {
           <span class="nail nail--br" aria-hidden="true"></span>
 
           <div class="results-header">
-            ${renderPixelIconSvg('flag', 26)}
+            ${renderPixelIconSvg('flag', 24)}
             <h1 class="results-title">
-              ${renderPixelTextSvg('FINISH', { fill: PALETTE.bootYellowLight, scale: 2, letterSpacing: 2 })}
-              <span class="sr-only">FINISH</span>
+              ${renderPixelTextSvg(`HEAT ${this.heatIndex}/${this.heatsTotal}`, {
+                fill: PALETTE.bootYellowLight,
+                scale: 2,
+                letterSpacing: 2,
+              })}
+              <span class="sr-only">HEAT ${this.heatIndex} OF ${this.heatsTotal}</span>
             </h1>
-            ${renderPixelIconSvg('flag', 26)}
+            ${renderPixelIconSvg('flag', 24)}
           </div>
 
           <div class="results-list">
@@ -333,9 +369,9 @@ export class RaceHUD {
           </div>
 
           <div class="results-actions">
-            <button type="button" id="btn-results-again" class="plank-btn plank-btn--result" aria-label="Again">
-              ${renderWoodenPlankSvg('AGAIN', 'play', true)}
-              <span class="sr-only">AGAIN</span>
+            <button type="button" id="btn-results-primary" class="plank-btn plank-btn--result" aria-label="${primaryLabel}">
+              ${renderWoodenPlankSvg(primaryLabel, 'play', true)}
+              <span class="sr-only">${primaryLabel}</span>
             </button>
             <button type="button" id="btn-results-menu" class="plank-btn plank-btn--result" aria-label="Menu">
               ${renderWoodenPlankSvg('MENU', 'rect', false)}
@@ -346,11 +382,103 @@ export class RaceHUD {
       </div>
     `;
 
-    this.resultsHost.querySelector('#btn-results-again')?.addEventListener('click', () => {
+    this.resultsHost.querySelector('#btn-results-primary')?.addEventListener('click', () => {
       foleyAudio.playBoardThud();
-      this.callbacks.onNewSeedRace();
+      if (isFinalHeat) {
+        this.renderCupPodium();
+      } else {
+        this.callbacks.onNextHeat();
+      }
     });
     this.resultsHost.querySelector('#btn-results-menu')?.addEventListener('click', () => {
+      foleyAudio.playBoardThud();
+      this.callbacks.onReturnMenu();
+    });
+  }
+
+  private renderCupPodium(): void {
+    if (!this.resultsHost || this.podiumShown) return;
+    this.podiumShown = true;
+
+    const ranked = [...this.roster].sort((a, b) => b.points - a.points || a.slotIndex - b.slotIndex);
+    const champ = ranked[0]!;
+
+    const rowsHtml = ranked
+      .map((racer, idx) => {
+        const icon = SLOT_PIG_ICONS[racer.slotIndex] ?? 'pig';
+        const ord = ORDINALS[idx] ?? `${idx + 1}TH`;
+        const isChamp = idx === 0;
+        return `
+          <div class="result-row result-row--podium${isChamp ? ' is-winner' : ''}">
+            <span class="result-place">
+              ${renderPixelTextSvg(ord, {
+                fill: isChamp ? PALETTE.bootYellowLight : PALETTE.creamMid,
+                scale: 2,
+                letterSpacing: 1,
+              })}
+            </span>
+            <span class="result-pig-icon" style="background-color: ${racer.accentHex};" aria-hidden="true">
+              ${renderPixelIconSvg(icon, 24)}
+            </span>
+            <span class="result-tag">
+              ${renderPixelTextSvg(racer.name, {
+                fill: isChamp || racer.isHuman ? PALETTE.creamLight : PALETTE.creamMid,
+                scale: 2,
+                letterSpacing: 1,
+              })}
+            </span>
+            <span class="result-time">
+              ${renderPixelTextSvg(`${racer.points} PTS`, {
+                fill: isChamp ? PALETTE.bootYellowLight : PALETTE.creamLight,
+                scale: 2,
+                letterSpacing: 1,
+              })}
+            </span>
+          </div>
+        `;
+      })
+      .join('');
+
+    this.resultsHost.innerHTML = `
+      <div class="wood-overlay wood-overlay--results" id="podium-overlay" role="dialog" aria-modal="true" aria-label="Cup Podium">
+        <div class="wood-board wood-board--results wood-board--podium">
+          <span class="nail nail--tl" aria-hidden="true"></span>
+          <span class="nail nail--tr" aria-hidden="true"></span>
+          <span class="nail nail--bl" aria-hidden="true"></span>
+          <span class="nail nail--br" aria-hidden="true"></span>
+
+          <div class="results-header results-header--podium">
+            ${renderBarnIconSvg('trophy', 30)}
+            <h1 class="results-title">
+              ${renderPixelTextSvg(champ.name, { fill: PALETTE.bootYellowLight, scale: 2, letterSpacing: 2 })}
+              <span class="sr-only">${champ.name} WINS</span>
+            </h1>
+            ${renderBarnIconSvg('trophy', 30)}
+          </div>
+
+          <div class="results-list">
+            ${rowsHtml}
+          </div>
+
+          <div class="results-actions">
+            <button type="button" id="btn-podium-rematch" class="plank-btn plank-btn--result" aria-label="Rematch">
+              ${renderWoodenPlankSvg('REMATCH', 'play', true)}
+              <span class="sr-only">REMATCH</span>
+            </button>
+            <button type="button" id="btn-podium-menu" class="plank-btn plank-btn--result" aria-label="Menu">
+              ${renderWoodenPlankSvg('MENU', 'rect', false)}
+              <span class="sr-only">MENU</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.resultsHost.querySelector('#btn-podium-rematch')?.addEventListener('click', () => {
+      foleyAudio.playBoardThud();
+      this.callbacks.onRematch();
+    });
+    this.resultsHost.querySelector('#btn-podium-menu')?.addEventListener('click', () => {
       foleyAudio.playBoardThud();
       this.callbacks.onReturnMenu();
     });

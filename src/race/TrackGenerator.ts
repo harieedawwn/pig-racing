@@ -1,3 +1,4 @@
+import type { ChaosMode } from './loadouts.ts';
 import { SeededRNG } from './prng.ts';
 
 export type TerrainZoneKind =
@@ -45,6 +46,7 @@ export interface WoodBumpSpawn {
 
 export interface TrackData {
   readonly seed: number;
+  readonly chaosMode: ChaosMode;
   readonly sampleStep: number;
   readonly startX: number;
   readonly gateX: number;
@@ -73,7 +75,7 @@ function smoothstep(t: number): number {
  * from a numeric seed. Every track includes all 7 physical zone types in a shuffled
  * order with varied hills, mud pits, timber jump ramps, hay/cobble stretches, and oil slopes.
  */
-export function generateTrack(seed: number): TrackData {
+export function generateTrack(seed: number, chaosMode: ChaosMode = 'std'): TrackData {
   const rng = new SeededRNG(seed);
 
   const zones: TerrainZone[] = [];
@@ -259,11 +261,11 @@ export function generateTrack(seed: number): TrackData {
         'cobble_hay',
       );
 
-      // Spawn 3–4 physical pushable hay bales along the cobble stretch
-      const baleCount = rng.int(3, 4);
+      // Spawn loose pushable hay bales along the cobble stretch (extra dense in WILD chaos mode!)
+      const baleCount = chaosMode === 'wild' ? rng.int(5, 6) : rng.int(3, 4);
       for (let b = 0; b < baleCount; b++) {
-        const frac = 0.22 + (b / Math.max(1, baleCount - 1)) * 0.58 + rng.range(-0.03, 0.03);
-        const bx = Math.round(seg.startX + len * Math.max(0.16, Math.min(0.84, frac)));
+        const frac = 0.18 + (b / Math.max(1, baleCount - 1)) * 0.64 + rng.range(-0.025, 0.025);
+        const bx = Math.round(seg.startX + len * Math.max(0.14, Math.min(0.86, frac)));
         const sampleIdx = Math.max(0, Math.min(rawY.length - 1, Math.round(bx / SAMPLE_STEP)));
         const groundY = rawY[sampleIdx] ?? currentY;
         hayBales.push({
@@ -377,6 +379,7 @@ export function generateTrack(seed: number): TrackData {
 
   return {
     seed,
+    chaosMode,
     sampleStep: SAMPLE_STEP,
     startX: 165,
     gateX: 248,

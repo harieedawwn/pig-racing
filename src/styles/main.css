@@ -1081,3 +1081,1048 @@ body {
   }
 }
 
+/* ==========================================================================
+   Milestone 3 — Expanded Settings, Roster, Track Scout, Curtain, Build Barn
+   (Strictly ZERO CSS gradients, ZERO blurs, >=48x48px hit targets)
+   ========================================================================== */
+.wood-chip-btn--amber {
+  background-color: var(--wood-light);
+  box-shadow:
+    inset 0 3px 0 var(--wood-highlight),
+    inset 0 -3px 0 var(--wood-dark),
+    3px 3px 0 var(--outline);
+}
+
+.wood-board--settings {
+  width: min(460px, 100%);
+}
+
+.settings-rows--grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.wood-overlay--screen {
+  background-color: rgba(36, 23, 18, 0.68);
+}
+
+.screen-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding-bottom: 10px;
+  margin-bottom: 14px;
+  border-bottom: 3px solid var(--outline);
+  box-shadow: 0 2px 0 var(--wood-light);
+}
+
+.screen-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+}
+
+.screen-title svg {
+  display: block;
+  height: auto;
+  max-width: 100%;
+  image-rendering: pixelated;
+}
+
+.screen-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.plank-btn--nav {
+  width: 184px;
+  height: 58px;
+}
+
+/* ---- ROSTER SCREEN ---- */
+.wood-board--roster {
+  width: min(740px, 100%);
+  padding: 20px 20px 18px;
+}
+
+.roster-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.roster-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background-color: var(--wood-dark);
+  border: 3px solid var(--outline);
+  box-shadow: inset 0 2px 0 var(--wood-deep);
+  min-width: 0;
+}
+
+.roster-card--human {
+  background-color: var(--wood-dark);
+}
+
+.roster-card--bot {
+  background-color: #4a2d1d;
+}
+
+.roster-emblem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  border: 3px solid var(--outline);
+  box-shadow: 2px 2px 0 var(--outline);
+}
+
+.roster-slot-tag {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+}
+
+.wood-name-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 48px;
+  padding: 0 10px;
+  background-color: var(--wood-deep);
+  color: var(--cream-light);
+  border: 3px solid var(--outline);
+  border-radius: 0;
+  box-shadow: inset 0 3px 0 #26160e;
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  outline: none;
+}
+
+.wood-name-input:focus {
+  border-color: var(--boot-yellow);
+  background-color: #462a1a;
+}
+
+.wood-peg-btn--dice {
+  flex: 0 0 auto;
+  min-width: 48px;
+  min-height: 48px;
+  width: 48px;
+  height: 48px;
+}
+
+.roster-bot-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+}
+
+.bot-style-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  background-color: var(--wood-deep);
+  border: 2px solid var(--outline);
+  box-shadow: 2px 2px 0 var(--outline);
+  flex: 0 0 auto;
+}
+
+.bot-style-pill svg,
+.roster-slot-tag svg,
+.roster-bot-name svg {
+  display: block;
+  image-rendering: pixelated;
+}
+
+/* ---- TRACK SCOUT SCREEN ---- */
+.wood-board--scout {
+  width: min(760px, 100%);
+  padding: 20px 20px 18px;
+}
+
+.scout-strip-frame {
+  position: relative;
+  width: 100%;
+  background-color: var(--wood-deep);
+  border: 4px solid var(--outline);
+  box-shadow:
+    inset 0 3px 0 #26160e,
+    4px 4px 0 var(--outline);
+  padding-top: 26px;
+  overflow: hidden;
+}
+
+.scout-zone-pins {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  right: 0;
+  height: 22px;
+  pointer-events: none;
+}
+
+.scout-zone-pin {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  background-color: var(--wood-dark);
+  border: 2px solid var(--outline);
+}
+
+.scout-elevation-canvas {
+  display: block;
+  width: 100%;
+  height: 128px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.scout-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.scout-legend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  background-color: var(--wood-dark);
+  border: 2px solid var(--outline);
+  box-shadow: 2px 2px 0 var(--outline);
+}
+
+.scout-legend-chip svg {
+  display: block;
+  image-rendering: pixelated;
+}
+
+.scout-standings {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.standing-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background-color: var(--wood-deep);
+  border: 2px solid var(--outline);
+}
+
+/* ---- CURTAIN (PASS-AND-PLAY BARN DOORS) ---- */
+.curtain-barn-doors {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding:
+    max(16px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  background-color: var(--barn-red-dark);
+  pointer-events: auto;
+}
+
+.barn-door {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  background-color: var(--barn-red);
+  border-top: 14px solid var(--wood-dark);
+  border-bottom: 14px solid var(--wood-dark);
+  box-shadow:
+    inset 0 0 0 10px var(--barn-red-dark),
+    inset 0 0 0 14px var(--outline);
+  pointer-events: none;
+}
+
+.barn-door--left {
+  left: 0;
+  border-right: 6px solid var(--outline);
+}
+
+.barn-door--right {
+  right: 0;
+  border-left: 6px solid var(--outline);
+}
+
+.wood-board--curtain-blinder {
+  position: relative;
+  z-index: 2;
+  width: min(410px, 100%);
+  padding: 24px 22px;
+  text-align: center;
+  background-color: var(--wood-mid);
+}
+
+.curtain-emblem-row {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+
+.curtain-emblem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border: 4px solid var(--outline);
+  box-shadow:
+    inset 0 3px 0 rgba(255, 255, 255, 0.2),
+    4px 4px 0 var(--outline);
+}
+
+.curtain-pass-label {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+
+.curtain-player-name {
+  margin: 0 0 16px;
+  display: flex;
+  justify-content: center;
+}
+
+.curtain-player-name svg,
+.curtain-pass-label svg,
+.wood-latch-btn svg {
+  display: block;
+  height: auto;
+  max-width: 100%;
+  image-rendering: pixelated;
+}
+
+.latch-meter {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.latch-notch {
+  width: 28px;
+  height: 12px;
+  background-color: var(--wood-deep);
+  border: 2px solid var(--outline);
+}
+
+.latch-notch.is-lit {
+  background-color: var(--boot-yellow);
+  box-shadow: inset 0 2px 0 #f4d67a;
+}
+
+.wood-latch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: min(280px, 100%);
+  min-height: 58px;
+  padding: 10px 18px;
+  background-color: var(--wood-light);
+  border: 4px solid var(--outline);
+  border-radius: 0;
+  box-shadow:
+    inset 0 4px 0 var(--wood-highlight),
+    inset 0 -4px 0 var(--wood-dark),
+    4px 4px 0 var(--outline);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.wood-latch-btn.is-armed {
+  background-color: var(--grass-light);
+  box-shadow:
+    inset 0 4px 0 #759448,
+    inset 0 -4px 0 var(--grass-dark),
+    4px 4px 0 var(--outline);
+}
+
+.wood-latch-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 2px 2px 0 var(--outline);
+}
+
+/* ---- BUILD & TUNE BARN ---- */
+.wood-overlay--barn {
+  background-color: rgba(36, 23, 18, 0.78);
+}
+
+.barn-layout {
+  display: grid;
+  grid-template-columns: 310px 1fr;
+  gap: 16px;
+  width: min(1060px, 100%);
+  align-items: stretch;
+}
+
+.barn-preview-bay {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 16px;
+  width: auto;
+}
+
+.barn-player-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 3px solid var(--outline);
+  box-shadow: 0 2px 0 var(--wood-light);
+}
+
+.barn-color-dot {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  border: 3px solid var(--outline);
+}
+
+.barn-player-title {
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.barn-player-title svg,
+.barn-heat-tag svg,
+.barn-summary-chip svg,
+.barn-section-head svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.barn-heat-tag {
+  padding: 4px 6px;
+  background-color: var(--wood-deep);
+  border: 2px solid var(--outline);
+}
+
+.barn-preview-window {
+  width: 100%;
+  background-color: var(--wood-deep);
+  border: 4px solid var(--outline);
+  box-shadow: inset 0 3px 0 #26160e;
+  overflow: hidden;
+}
+
+.barn-pig-canvas {
+  display: block;
+  width: 100%;
+  height: 196px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.barn-summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.barn-summary-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  background-color: var(--wood-dark);
+  border: 2px solid var(--outline);
+}
+
+.barn-zone-reminder {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.barn-zone-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  background-color: var(--wood-deep);
+  border: 2px solid var(--outline);
+}
+
+.barn-lock-desktop {
+  display: flex;
+  justify-content: center;
+}
+
+.barn-lock-mobile {
+  display: none;
+}
+
+.plank-btn--lock {
+  width: 240px;
+  height: 68px;
+}
+
+.plank-btn--lock-mobile {
+  width: min(260px, 100%);
+  height: 58px;
+}
+
+/* Right Workbench */
+.barn-workbench {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  padding: 18px 18px;
+  width: auto;
+  min-width: 0;
+}
+
+.barn-tabs {
+  display: none;
+}
+
+.barn-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  background-color: var(--wood-dark);
+  border: 3px solid var(--outline);
+  box-shadow: inset 0 2px 0 var(--wood-deep);
+}
+
+.barn-section-head {
+  display: flex;
+  align-items: center;
+}
+
+.barn-tile-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.barn-tile-grid--move {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.barn-tile-grid--item {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.barn-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 48px;
+  min-height: 62px;
+  padding: 6px 4px;
+  background-color: var(--wood-mid);
+  border: 3px solid var(--outline);
+  border-radius: 0;
+  box-shadow:
+    inset 0 3px 0 var(--wood-light),
+    inset 0 -3px 0 var(--wood-deep),
+    3px 3px 0 var(--outline);
+  cursor: pointer;
+  transition: transform 60ms steps(2, end);
+}
+
+.barn-tile:hover {
+  background-color: var(--wood-light);
+}
+
+.barn-tile.is-selected {
+  background-color: #9e6642;
+  border-color: var(--boot-yellow);
+  transform: translateY(-2px);
+  box-shadow:
+    0 0 0 2px var(--outline),
+    inset 0 3px 0 #c48858,
+    inset 0 -3px 0 var(--wood-dark),
+    3px 5px 0 var(--outline);
+}
+
+.barn-tile:active {
+  transform: translate(1px, 2px);
+}
+
+.barn-tile:focus-visible {
+  outline: 3px solid var(--boot-yellow);
+  outline-offset: 2px;
+}
+
+/* Mechanical 5-Notch TUNE Lever */
+.tune-lever {
+  display: grid;
+  grid-template-columns: 102px 1fr 102px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background-color: var(--wood-deep);
+  border: 3px solid var(--outline);
+}
+
+.tune-end {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tune-end--right {
+  justify-content: flex-end;
+}
+
+.tune-end svg {
+  display: block;
+  flex: 0 0 auto;
+  image-rendering: pixelated;
+}
+
+.tune-rail {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+}
+
+.tune-rail-slot {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 50%;
+  height: 8px;
+  transform: translateY(-50%);
+  background-color: #26160e;
+  border: 2px solid var(--outline);
+  pointer-events: none;
+}
+
+.tune-notch-btn {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  min-height: 48px;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.tune-peg {
+  display: block;
+  width: 14px;
+  height: 22px;
+  background-color: var(--wood-light);
+  border: 3px solid var(--outline);
+  box-shadow: inset 0 2px 0 var(--wood-highlight);
+}
+
+.tune-peg.is-selected {
+  width: 22px;
+  height: 30px;
+  background-color: var(--boot-yellow);
+  box-shadow:
+    inset 0 3px 0 #f4d67a,
+    inset 0 -3px 0 #996d1b,
+    2px 2px 0 var(--outline);
+}
+
+.tune-notch-btn:focus-visible .tune-peg {
+  outline: 2px solid var(--cream-light);
+  outline-offset: 2px;
+}
+
+/* Heat Results & Cup Podium Extras */
+.result-row--cup {
+  grid-template-columns: 52px 34px 1fr auto auto;
+  gap: 8px;
+}
+
+.result-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.result-gear-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  background-color: var(--wood-deep);
+  border: 2px solid var(--outline);
+}
+
+.result-pts-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 7px;
+  background-color: var(--wood-deep);
+  border: 2px solid var(--outline);
+}
+
+/* ---- MOBILE LANDSCAPE (844x390) OVERRIDES FOR MILESTONE 3 ---- */
+@media (max-height: 500px) and (min-aspect-ratio: 19 / 20) {
+  .wood-board--settings {
+    width: min(560px, 100%);
+    padding: 12px 16px;
+  }
+
+  .wood-board--settings .board-header {
+    padding-bottom: 8px;
+    margin-bottom: 10px;
+  }
+
+  .settings-rows--grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .settings-row {
+    padding: 6px 10px;
+  }
+
+  .settings-row--full {
+    grid-column: 1 / -1;
+  }
+
+  .wood-board--roster,
+  .wood-board--scout {
+    padding: 12px 16px;
+  }
+
+  .screen-header {
+    padding-bottom: 6px;
+    margin-bottom: 8px;
+  }
+
+  .screen-actions {
+    margin-top: 10px;
+  }
+
+  .plank-btn--nav {
+    width: 164px;
+    height: 50px;
+  }
+
+  .scout-elevation-canvas {
+    height: 92px;
+  }
+
+  .scout-legend {
+    margin-top: 8px;
+    gap: 6px;
+  }
+
+  .wood-board--curtain-blinder {
+    padding: 14px 18px;
+  }
+
+  .curtain-emblem-row {
+    margin-bottom: 8px;
+  }
+
+  .curtain-emblem {
+    width: 52px;
+    height: 52px;
+  }
+
+  .curtain-player-name {
+    margin-bottom: 10px;
+  }
+
+  .latch-meter {
+    margin-bottom: 10px;
+  }
+
+  .wood-latch-btn {
+    min-height: 50px;
+  }
+
+  /* Compact side-by-side Build Barn with swappable MOVE/ITEM tabs on Landscape */
+  .barn-layout {
+    grid-template-columns: 244px 1fr;
+    gap: 10px;
+    width: 100%;
+  }
+
+  .barn-preview-bay {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .barn-pig-canvas {
+    height: 126px;
+  }
+
+  .barn-zone-reminder {
+    display: none;
+  }
+
+  .plank-btn--lock {
+    width: 196px;
+    height: 54px;
+  }
+
+  .barn-workbench {
+    padding: 10px 12px;
+    gap: 8px;
+    justify-content: flex-start;
+  }
+
+  .barn-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .barn-tab-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 48px;
+    background-color: var(--wood-dark);
+    border: 3px solid var(--outline);
+    box-shadow:
+      inset 0 2px 0 var(--wood-mid),
+      2px 2px 0 var(--outline);
+    cursor: pointer;
+  }
+
+  .barn-tab-btn.is-active {
+    background-color: #9e6642;
+    border-color: var(--boot-yellow);
+    box-shadow:
+      0 0 0 2px var(--outline),
+      inset 0 3px 0 #c48858;
+  }
+
+  .barn-section {
+    display: none;
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .barn-section.is-tab-visible {
+    display: flex;
+  }
+
+  .barn-section-head {
+    display: none;
+  }
+
+  .barn-tile-grid--item {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .barn-tile {
+    min-height: 54px;
+    padding: 4px;
+  }
+
+  .tune-lever {
+    grid-template-columns: 88px 1fr 88px;
+    padding: 4px 6px;
+  }
+}
+
+/* ---- MOBILE PORTRAIT (390x844) OVERRIDES FOR MILESTONE 3 ---- */
+@media (max-aspect-ratio: 19 / 20) {
+  .wood-board--roster {
+    width: min(362px, 100%);
+    padding: 16px 12px;
+  }
+
+  .roster-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .plank-btn--nav {
+    width: 156px;
+    height: 52px;
+  }
+
+  .wood-board--scout {
+    width: min(362px, 100%);
+    padding: 16px 12px;
+  }
+
+  .scout-elevation-canvas {
+    height: 106px;
+  }
+
+  /* Portrait Build Barn: Compact Upper Pig Preview + Lower Thumb-Zone Workbench */
+  .barn-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: min(364px, 100%);
+  }
+
+  .barn-preview-bay {
+    padding: 12px 12px 10px;
+    gap: 8px;
+  }
+
+  .barn-pig-canvas {
+    height: 132px;
+  }
+
+  .barn-lock-desktop {
+    display: none;
+  }
+
+  .barn-lock-mobile {
+    display: flex;
+    justify-content: center;
+    margin-top: 2px;
+  }
+
+  .barn-workbench {
+    padding: 12px 12px;
+    gap: 10px;
+  }
+
+  .barn-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .barn-tab-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 48px;
+    background-color: var(--wood-dark);
+    border: 3px solid var(--outline);
+    box-shadow:
+      inset 0 2px 0 var(--wood-mid),
+      2px 2px 0 var(--outline);
+    cursor: pointer;
+  }
+
+  .barn-tab-btn.is-active {
+    background-color: #9e6642;
+    border-color: var(--boot-yellow);
+    box-shadow:
+      0 0 0 2px var(--outline),
+      inset 0 3px 0 #c48858;
+  }
+
+  .barn-section {
+    display: none;
+    padding: 10px 8px;
+    gap: 10px;
+  }
+
+  .barn-section.is-tab-visible {
+    display: flex;
+  }
+
+  .barn-section-head {
+    display: none;
+  }
+
+  .barn-tile-grid--move {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .barn-tile-grid--item {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .barn-tile {
+    min-height: 60px;
+  }
+
+  /* Stack opposing Tune labels cleanly above 5 full-size 48x48px notch buttons on Portrait */
+  .tune-lever {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto auto;
+    row-gap: 4px;
+    padding: 6px 8px;
+  }
+
+  .tune-end--left {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .tune-end--right {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .tune-rail {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .result-row--cup {
+    grid-template-columns: 44px 30px 1fr auto;
+  }
+
+  .result-gear-mini {
+    display: none;
+  }
+
+  .result-time {
+    display: none;
+  }
+}
+
+

@@ -1,4 +1,5 @@
 import { foleyAudio } from '../audio/foley';
+import type { GameSettings, HeatCountOption } from '../game/matchState';
 import { PALETTE } from '../palette';
 import {
   renderPixelIconSvg,
@@ -22,25 +23,36 @@ const PLAYER_OPTIONS: readonly PlayerOption[] = [
   { count: 4, label: '4P', variant: 'right' },
 ];
 
+const HEAT_CYCLE: readonly HeatCountOption[] = [1, 3, 5];
+
 export interface SignpostUICallbacks {
   readonly onPlay: (playerCount: PlayerCount) => void;
+  readonly onUpdateSettings: (next: GameSettings) => void;
+  readonly onResetAll: () => GameSettings;
 }
 
 /**
- * Diegetic Wooden Signpost UI overlay for Swine Speedway.
+ * Diegetic Wooden Signpost UI overlay for Swine Speedway (Title Screen + Expanded Settings Modal).
  * - Zero emojis, zero CSS gradients, zero SaaS cards.
  * - All interactive touch targets >= 48x48px with safe-area awareness.
  */
 export class SignpostUI {
   private root: HTMLElement;
   private callbacks: SignpostUICallbacks;
-  private playerCount: PlayerCount = 2;
+  private playerCount: PlayerCount;
+  private settings: GameSettings;
   private settingsOpen = false;
 
-  constructor(root: HTMLElement, callbacks: SignpostUICallbacks, initialPlayerCount: PlayerCount = 2) {
+  constructor(
+    root: HTMLElement,
+    callbacks: SignpostUICallbacks,
+    initialPlayerCount: PlayerCount,
+    initialSettings: GameSettings,
+  ) {
     this.root = root;
     this.callbacks = callbacks;
     this.playerCount = initialPlayerCount;
+    this.settings = { ...initialSettings };
     this.render();
     window.addEventListener('keydown', this.onKeyDown);
   }
@@ -59,7 +71,7 @@ export class SignpostUI {
     this.render();
   }
 
-  private launchRace(): void {
+  private launchFlow(): void {
     foleyAudio.playBoardThud();
     this.settingsOpen = false;
     this.callbacks.onPlay(this.playerCount);
@@ -76,15 +88,43 @@ export class SignpostUI {
     this.render();
   }
 
+  private cycleHeats(): void {
+    const idx = HEAT_CYCLE.indexOf(this.settings.heatsTotal);
+    const next = HEAT_CYCLE[(idx + 1) % HEAT_CYCLE.length]!;
+    this.settings = { ...this.settings, heatsTotal: next };
+    foleyAudio.playRatchetTick(next === 1 ? 1 : next === 3 ? 3 : 5);
+    this.callbacks.onUpdateSettings(this.settings);
+    this.render();
+  }
+
+  private toggleFillBots(): void {
+    this.settings = { ...this.settings, fillBots: !this.settings.fillBots };
+    foleyAudio.playPegClick();
+    this.callbacks.onUpdateSettings(this.settings);
+    this.render();
+  }
+
+  private toggleChaos(): void {
+    this.settings = {
+      ...this.settings,
+      chaosMode: this.settings.chaosMode === 'std' ? 'wild' : 'std',
+    };
+    foleyAudio.playWoodKnock(this.settings.chaosMode === 'wild' ? 3 : 0);
+    this.callbacks.onUpdateSettings(this.settings);
+    this.render();
+  }
+
   private resetPreferences(): void {
     this.playerCount = 2;
     foleyAudio.setMuted(false);
+    this.settings = { ...this.callbacks.onResetAll() };
     foleyAudio.playBoardThud();
     this.render();
   }
 
   private render(): void {
     const muted = foleyAudio.isMuted();
+    const { heatsTotal, fillBots, chaosMode } = this.settings;
 
     const playerButtonsHtml = PLAYER_OPTIONS.map((opt) => {
       const selected = this.playerCount === opt.count;
@@ -171,10 +211,10 @@ export class SignpostUI {
               </button>
             </div>
 
-            <div class="settings-rows">
+            <div class="settings-rows settings-rows--grid">
               <div class="settings-row">
                 <span class="settings-label">
-                  ${renderPixelTextSvg('SOUND', { fill: PALETTE.creamMid, scale: 2, letterSpacing: 2 })}
+                  ${renderPixelTextSvg('SOUND', { fill: PALETTE.creamMid, scale: 2, letterSpacing: 1 })}
                   <span class="sr-only">SOUND</span>
                 </span>
                 <button
@@ -186,7 +226,7 @@ export class SignpostUI {
                   ${renderPixelTextSvg(muted ? 'OFF' : 'ON', {
                     fill: muted ? PALETTE.creamDark : PALETTE.creamLight,
                     scale: 2,
-                    letterSpacing: 2,
+                    letterSpacing: 1,
                   })}
                   <span class="sr-only">${muted ? 'OFF' : 'ON'}</span>
                 </button>
@@ -194,11 +234,70 @@ export class SignpostUI {
 
               <div class="settings-row">
                 <span class="settings-label">
-                  ${renderPixelTextSvg('RESET', { fill: PALETTE.creamMid, scale: 2, letterSpacing: 2 })}
+                  ${renderPixelTextSvg('HEATS', { fill: PALETTE.creamMid, scale: 2, letterSpacing: 1 })}
+                  <span class="sr-only">HEATS</span>
+                </span>
+                <button
+                  type="button"
+                  id="btn-settings-heats"
+                  class="wood-chip-btn wood-chip-btn--amber"
+                  aria-label="Heats ${heatsTotal}"
+                >
+                  ${renderPixelTextSvg(String(heatsTotal), {
+                    fill: PALETTE.creamLight,
+                    scale: 2,
+                    letterSpacing: 1,
+                  })}
+                  <span class="sr-only">${heatsTotal}</span>
+                </button>
+              </div>
+
+              <div class="settings-row">
+                <span class="settings-label">
+                  ${renderPixelTextSvg('BOTS', { fill: PALETTE.creamMid, scale: 2, letterSpacing: 1 })}
+                  <span class="sr-only">BOTS</span>
+                </span>
+                <button
+                  type="button"
+                  id="btn-settings-bots"
+                  class="wood-chip-btn${fillBots ? ' is-on' : ' is-off'}"
+                  aria-pressed="${fillBots ? 'true' : 'false'}"
+                >
+                  ${renderPixelTextSvg(fillBots ? 'FILL 4' : 'OFF', {
+                    fill: fillBots ? PALETTE.creamLight : PALETTE.creamDark,
+                    scale: 2,
+                    letterSpacing: 1,
+                  })}
+                  <span class="sr-only">${fillBots ? 'FILL 4' : 'OFF'}</span>
+                </button>
+              </div>
+
+              <div class="settings-row">
+                <span class="settings-label">
+                  ${renderPixelTextSvg('CHAOS', { fill: PALETTE.creamMid, scale: 2, letterSpacing: 1 })}
+                  <span class="sr-only">CHAOS</span>
+                </span>
+                <button
+                  type="button"
+                  id="btn-settings-chaos"
+                  class="wood-chip-btn${chaosMode === 'wild' ? ' wood-chip-btn--danger' : ' wood-chip-btn--amber'}"
+                >
+                  ${renderPixelTextSvg(chaosMode === 'wild' ? 'WILD' : 'STD', {
+                    fill: PALETTE.creamLight,
+                    scale: 2,
+                    letterSpacing: 1,
+                  })}
+                  <span class="sr-only">${chaosMode.toUpperCase()}</span>
+                </button>
+              </div>
+
+              <div class="settings-row settings-row--full">
+                <span class="settings-label">
+                  ${renderPixelTextSvg('RESET', { fill: PALETTE.creamMid, scale: 2, letterSpacing: 1 })}
                   <span class="sr-only">RESET</span>
                 </span>
                 <button type="button" id="btn-settings-reset" class="wood-chip-btn wood-chip-btn--danger">
-                  ${renderPixelTextSvg('RESET', { fill: PALETTE.creamLight, scale: 2, letterSpacing: 2 })}
+                  ${renderPixelTextSvg('RESET', { fill: PALETTE.creamLight, scale: 2, letterSpacing: 1 })}
                   <span class="sr-only">RESET</span>
                 </button>
               </div>
@@ -216,7 +315,7 @@ export class SignpostUI {
   private bindEvents(): void {
     this.root.querySelector('#btn-sound')?.addEventListener('click', () => this.toggleSound());
     this.root.querySelector('#btn-settings')?.addEventListener('click', () => this.toggleSettings());
-    this.root.querySelector('#btn-play')?.addEventListener('click', () => this.launchRace());
+    this.root.querySelector('#btn-play')?.addEventListener('click', () => this.launchFlow());
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-players]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -229,6 +328,9 @@ export class SignpostUI {
 
     this.root.querySelector('#btn-settings-close')?.addEventListener('click', () => this.toggleSettings());
     this.root.querySelector('#btn-settings-sound')?.addEventListener('click', () => this.toggleSound());
+    this.root.querySelector('#btn-settings-heats')?.addEventListener('click', () => this.cycleHeats());
+    this.root.querySelector('#btn-settings-bots')?.addEventListener('click', () => this.toggleFillBots());
+    this.root.querySelector('#btn-settings-chaos')?.addEventListener('click', () => this.toggleChaos());
     this.root.querySelector('#btn-settings-reset')?.addEventListener('click', () => this.resetPreferences());
 
     this.root.querySelector('#settings-overlay')?.addEventListener('click', (e) => {

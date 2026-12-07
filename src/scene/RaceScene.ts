@@ -8,9 +8,15 @@ import {
 } from 'pixi.js';
 import { PixelBuffer } from '../art/pixelBuffer';
 import { createRaceEnvironmentArt, type RaceEnvironmentArt } from '../art/raceArt';
-import { createRacePigSpriteSet, type RacePigSpriteSet } from '../art/racePigSprites';
+import {
+  createRacerTexturePack,
+  createRaceVisualAssets,
+  type RacerTexturePack,
+  type RaceVisualAssets,
+} from '../art/racePigSprites';
 import { foleyAudio } from '../audio/foley';
 import { PALETTE } from '../palette';
+import type { ChaosMode, ItemId, MoveId, RacerConfig } from '../race/loadouts';
 import { RaceCamera, type CameraFocusMode } from '../race/RaceCamera';
 import {
   RaceSimulation,
@@ -22,9 +28,13 @@ import { sampleHeightAt } from '../race/TrackGenerator';
 
 export interface RaceHudPigSnapshot {
   readonly index: number;
+  readonly slotIndex: number;
+  readonly name: string;
   readonly tag: string;
   readonly isHuman: boolean;
   readonly accentHex: string;
+  readonly moveId: MoveId;
+  readonly itemId: ItemId;
   readonly progress: number;
   readonly finished: boolean;
 }
@@ -43,6 +53,7 @@ interface PigVisual {
   readonly sprite: Sprite;
   readonly rocketFlame: Sprite | null;
   readonly pip: Sprite;
+  readonly textures: RacerTexturePack;
   animClock: number;
   frameIdx: number;
   smokeTimer: number;
@@ -57,14 +68,8 @@ interface RaceParticle {
   maxLife: number;
 }
 
-/**
- * Builds a minimal 7x5 crisp color-coded downward pixel chevron marker
- * placed subtly above each pig so players track their pig in chaotic pileups
- * without ANY floating text callout clutter.
- */
 function buildColorPipTexture(fillHex: string, lightHex: string): Texture {
   const buf = new PixelBuffer(9, 7);
-  // 5-wide downward triangle inside crisp 1px dark outline
   buf.fillRect(2, 1, 5, 2, fillHex);
   buf.fillRect(2, 1, 5, 1, lightHex);
   buf.fillRect(3, 3, 3, 1, fillHex);
@@ -75,31 +80,37 @@ function buildColorPipTexture(fillHex: string, lightHex: string): Texture {
   return tex;
 }
 
-export interface RaceSceneCallbacks {
+export interface RaceSceneOptions {
+  readonly seed: number;
+  readonly racers: readonly RacerConfig[];
+  readonly chaosMode: ChaosMode;
   readonly onHudUpdate: (snapshot: RaceHudSnapshot) => void;
 }
 
 /**
  * PixiJS v8 Side-View Physics Race Renderer driven by deterministic 60Hz RaceSimulation.
+ * Renders custom Move+Item pig sprites, dropped Oil puddles, rising Flame thermal columns,
+ * unfolding cloth Glider wings, and chunky pixel particles with low-pass Foley SFX.
  */
 export class RaceScene {
   private readonly host: HTMLElement;
-  private readonly callbacks: RaceSceneCallbacks;
+  private readonly onHudUpdate: (snapshot: RaceHudSnapshot) => void;
   private app: Application | null = null;
   private resizeObserver: ResizeObserver | null = null;
 
   private sim: RaceSimulation;
   private camera: RaceCamera;
   private envArt: RaceEnvironmentArt | null = null;
-  private pigArt: RacePigSpriteSet | null = null;
+  private fxArt: RaceVisualAssets | null = null;
   private pipTextures: Texture[] = [];
 
-  // Scene layers
   private skySprite: Sprite | null = null;
   private cloudLayer = new Container();
   private farHills: TilingSprite | null = null;
   private midHills: TilingSprite | null = null;
   private worldContainer = new Container();
+  private oilLayer = new Container();
+  private thermalLayer = new Container();
   private particleLayer = new Container();
 
   private clouds: Array<{ sprite: Sprite; baseX: number; y: number; speed: number }> = [];
@@ -107,6 +118,8 @@ export class RaceScene {
   private gateSprite: Sprite | null = null;
   private haySprites: Sprite[] = [];
   private pigVisuals: PigVisual[] = [];
+  private oilSprites = new Map<number, Sprite>();
+  private thermalSprites = new Map<number, Sprite>();
   private particles: RaceParticle[] = [];
 
   private logicalW = 480;
@@ -116,15 +129,14 @@ export class RaceScene {
   private hudEmitAccum = 0;
   private lastPhase: RacePhase = 'countdown';
 
-  constructor(
-    host: HTMLElement,
-    seed: number,
-    humanPlayers: number,
-    callbacks: RaceSceneCallbacks,
-  ) {
+  constructor(host: HTMLElement, options: RaceSceneOptions) {
     this.host = host;
-    this.callbacks = callbacks;
-    this.sim = new RaceSimulation({ seed, humanPlayers });
+    this.onHudUpdate = options.onHudUpdate;
+    this.sim = new RaceSimulation({
+      seed: options.seed,
+      racers: options.racers,
+      chaosMode: options.chaosMode,
+    });
     this.camera = new RaceCamera(this.sim.track);
   }
 
@@ -169,17 +181,13 @@ export class RaceScene {
     return this.sim.track.seed;
   }
 
-  public getCameraMode(): CameraFocusMode {
-    return this.camera.mode;
-  }
-
   public setCameraMode(mode: CameraFocusMode): void {
     this.camera.setMode(mode);
     this.emitHudSnapshot();
   }
 
   public cycleCameraMode(): CameraFocusMode {
-    const next = this.camera.cycleMode();
+    const next = this.camera.cycleMode(this.sim.pigs.length);
     this.emitHudSnapshot();
     return next;
   }
@@ -188,17 +196,15 @@ export class RaceScene {
     if (!this.app) return;
 
     const env = createRaceEnvironmentArt(this.sim.track);
-    const pigSet = createRacePigSpriteSet();
+    const fx = createRaceVisualAssets();
     this.envArt = env;
-    this.pigArt = pigSet;
+    this.fxArt = fx;
 
-    // 1) Clean banded dusk sky backdrop
     const sky = new Sprite(env.sky);
     sky.position.set(0, 0);
     this.skySprite = sky;
     this.app.stage.addChild(sky);
 
-    // 2) Gently drifting dusk clouds
     this.cloudLayer = new Container();
     this.clouds = [];
     const cloudDefs = [
@@ -215,7 +221,6 @@ export class RaceScene {
     }
     this.app.stage.addChild(this.cloudLayer);
 
-    // 3) Parallax distant hills & farm silhouettes (0.18x & 0.42x)
     this.farHills = new TilingSprite({
       texture: env.farHills,
       width: 640,
@@ -228,11 +233,9 @@ export class RaceScene {
     });
     this.app.stage.addChild(this.farHills, this.midHills);
 
-    // 4) World-space container scaled & translated by RaceCamera
     this.worldContainer = new Container();
     this.app.stage.addChild(this.worldContainer);
 
-    // 4a) Playable terrain chunks (exact heightfield pixel art)
     const terrainLayer = new Container();
     for (const chunk of env.terrainChunks) {
       const sp = new Sprite(chunk.texture);
@@ -240,9 +243,7 @@ export class RaceScene {
       terrainLayer.addChild(sp);
     }
 
-    // 4b) Background track props (Start Barn, Semaphore, Mud Signs, Oil Barrels, Wood Bumps, Finish Arch)
     const propLayer = new Container();
-
     const startGroundY = sampleHeightAt(
       this.sim.track.samples,
       this.sim.track.sampleStep,
@@ -264,7 +265,6 @@ export class RaceScene {
     propLayer.addChild(semaphore);
     this.semaphoreSprite = semaphore;
 
-    // Zone-specific clean props (mud signs, spilled oil barrels)
     for (const zone of this.sim.track.zones) {
       if (zone.kind === 'mud_pit') {
         const sx = zone.startX + 26;
@@ -283,7 +283,6 @@ export class RaceScene {
       }
     }
 
-    // Low wooden curb bumps in cobble stretches
     for (const bump of this.sim.track.woodBumps) {
       const sp = new Sprite(env.woodBump);
       sp.anchor.set(0.5, 0.72);
@@ -291,7 +290,6 @@ export class RaceScene {
       propLayer.addChild(sp);
     }
 
-    // Finish Line Arch
     const finishGroundY = sampleHeightAt(
       this.sim.track.samples,
       this.sim.track.sampleStep,
@@ -302,7 +300,6 @@ export class RaceScene {
     finishArch.position.set(Math.round(this.sim.track.finishX), Math.round(finishGroundY) + 2);
     propLayer.addChild(finishArch);
 
-    // 4c) Dynamic loose Hay Bale sprites
     const hayLayer = new Container();
     this.haySprites = [];
     for (const hay of this.sim.hayBales) {
@@ -313,26 +310,32 @@ export class RaceScene {
       this.haySprites.push(sp);
     }
 
-    // 4d) Physical Start Drop-Gate sprite
     const gateSprite = new Sprite(env.startGate);
     gateSprite.anchor.set(0.5, 0.5);
     gateSprite.position.set(this.sim.gateBody.position.x, this.sim.gateBody.position.y);
     this.gateSprite = gateSprite;
 
-    // 4e) Four Animated Archetype Racing Pigs
+    this.oilLayer = new Container();
+    this.thermalLayer = new Container();
+
     const pigLayer = new Container();
     this.pigVisuals = [];
     this.pipTextures = [];
 
     for (const pig of this.sim.pigs) {
+      const texPack = createRacerTexturePack(
+        pig.loadout,
+        pig.accentHex,
+        pig.accentLightHex,
+        pig.accentDarkHex,
+      );
       const container = new Container();
-      const frames = pigSet.frames[pig.spec.id];
-      const sprite = new Sprite(frames[0]!);
-      sprite.anchor.set(0.5, 0.54);
+      const sprite = new Sprite(texPack.baseFrames[0]!);
+      sprite.anchor.set(0.5, 0.56);
 
       let rocketFlame: Sprite | null = null;
-      if (pig.spec.id === 'rocket') {
-        rocketFlame = new Sprite(pigSet.rocketFlameFrames[0]!);
+      if (pig.loadout.moveId === 'rocket') {
+        rocketFlame = new Sprite(fx.rocketFlameFrames[0]!);
         rocketFlame.anchor.set(1, 0.5);
         rocketFlame.position.set(-10, -5);
         rocketFlame.visible = false;
@@ -341,11 +344,11 @@ export class RaceScene {
 
       container.addChild(sprite);
 
-      const pipTex = buildColorPipTexture(pig.spec.accentHex, pig.spec.accentLightHex);
+      const pipTex = buildColorPipTexture(pig.accentHex, pig.accentLightHex);
       this.pipTextures.push(pipTex);
       const pip = new Sprite(pipTex);
       pip.anchor.set(0.5, 1);
-      pip.position.set(pig.body.position.x, pig.body.position.y - 18);
+      pip.position.set(pig.body.position.x, pig.body.position.y - 19);
 
       pigLayer.addChild(container, pip);
       this.pigVisuals.push({
@@ -353,6 +356,7 @@ export class RaceScene {
         sprite,
         rocketFlame,
         pip,
+        textures: texPack,
         animClock: pig.index * 0.08,
         frameIdx: 0,
         smokeTimer: 0,
@@ -364,6 +368,8 @@ export class RaceScene {
     this.worldContainer.addChild(
       terrainLayer,
       propLayer,
+      this.oilLayer,
+      this.thermalLayer,
       hayLayer,
       pigLayer,
       gateSprite,
@@ -380,11 +386,9 @@ export class RaceScene {
     this.isPortrait = aspect < 0.95;
 
     if (this.isPortrait) {
-      // Portrait phones: clean 1:1 square pixels framing terrain & action generously
       this.logicalW = 248;
       this.logicalH = Math.max(360, Math.round(this.logicalW / aspect));
     } else {
-      // Desktop (480x270) & Mobile Landscape (~584x270): exact 1:1 square pixels
       this.logicalH = 270;
       this.logicalW = Math.max(360, Math.round(this.logicalH * aspect));
     }
@@ -409,16 +413,13 @@ export class RaceScene {
     const dtSec = dtMs / 1000;
     this.worldClock += dtSec;
 
-    // 1) Advance deterministic 60Hz Matter.js physics simulation
     this.sim.update(dtMs);
 
-    // 2) Process all physical events into particles & low-pass Foley SFX
     const events = this.sim.drainEvents();
     for (const ev of events) {
       this.handleRaceEvent(ev);
     }
 
-    // 3) Update dynamic camera
     const cam = this.camera.update(
       dtSec,
       this.sim.pigs,
@@ -427,8 +428,9 @@ export class RaceScene {
       this.isPortrait,
     );
 
-    // 4) Sync parallax backdrops & sky clouds
-    const horizonBaseY = this.isPortrait ? Math.round(this.logicalH * 0.34) : Math.round(this.logicalH * 0.38);
+    const horizonBaseY = this.isPortrait
+      ? Math.round(this.logicalH * 0.34)
+      : Math.round(this.logicalH * 0.38);
     const camVertShift = (cam.y - 165) * 0.14;
 
     if (this.farHills) {
@@ -447,7 +449,6 @@ export class RaceScene {
       c.sprite.position.set(Math.round(wrappedX), Math.round(c.y));
     }
 
-    // 5) Transform world container smoothly around dynamic camera
     this.worldContainer.scale.set(cam.zoom);
     const viewCenterX = this.logicalW * 0.5;
     const viewCenterY = this.isPortrait ? this.logicalH * 0.56 : this.logicalH * 0.54;
@@ -456,7 +457,6 @@ export class RaceScene {
       Math.round(viewCenterY - cam.y * cam.zoom),
     );
 
-    // 6) Sync Semaphore lights, Start Gate, Hay Bales, and Pigs
     if (this.semaphoreSprite && this.envArt) {
       const idx = Math.max(0, Math.min(3, this.sim.countdownLights)) as 0 | 1 | 2 | 3;
       this.semaphoreSprite.texture = this.envArt.semaphoreTextures[idx];
@@ -474,7 +474,11 @@ export class RaceScene {
       sp.rotation = hay.body.angle;
     }
 
-    if (this.pigArt) {
+    // Sync visible Oil Puddles & Flame Thermal Updraft Columns
+    this.syncWorldPhenomena();
+
+    // Sync 4 animated racing pigs + active gear states (Rocket flame, Open Glider, Coil snap)
+    if (this.fxArt) {
       for (let i = 0; i < this.sim.pigs.length; i++) {
         const pig = this.sim.pigs[i]!;
         const vis = this.pigVisuals[i]!;
@@ -482,34 +486,38 @@ export class RaceScene {
         vis.container.position.set(pig.body.position.x, pig.body.position.y);
         vis.container.rotation = pig.body.angle;
 
-        // Keep color chevron upright & floating cleanly above the pig
         vis.pip.position.set(
           Math.round(pig.body.position.x),
-          Math.round(pig.body.position.y - 17),
+          Math.round(pig.body.position.y - (pig.gliderOpen ? 26 : 19)),
         );
 
-        // Animate legs faster when moving faster
         const speed = Math.abs(pig.body.velocity.x);
-        const stepRate = this.sim.phase === 'countdown' ? 0.24 : Math.max(0.06, 0.2 - speed * 0.032);
+        const stepRate =
+          this.sim.phase === 'countdown' ? 0.24 : Math.max(0.06, 0.2 - speed * 0.032);
         vis.animClock += dtSec;
         if (vis.animClock >= stepRate) {
           vis.animClock -= stepRate;
           vis.frameIdx = (vis.frameIdx + 1) % 4;
         }
 
-        if (pig.spec.id === 'hopper' && pig.hopStretch > 0.2) {
-          vis.sprite.texture = this.pigArt.hopperLeapFrame;
+        if (pig.gliderOpen) {
+          vis.sprite.texture = vis.textures.gliderFrames[vis.frameIdx % 2]!;
+        } else if (pig.coilSnap > 0.25) {
+          vis.sprite.texture = vis.textures.coilSnapFrame;
+        } else if (pig.loadout.moveId === 'spring' && pig.hopStretch > 0.2) {
+          vis.sprite.texture = vis.textures.leapFrame;
         } else {
-          vis.sprite.texture = this.pigArt.frames[pig.spec.id][vis.frameIdx]!;
+          vis.sprite.texture = vis.textures.baseFrames[vis.frameIdx]!;
         }
 
-        // Rocket exhaust flame + warm pixel smoke stream while thrusting
         if (vis.rocketFlame) {
-          const boosting = pig.burstRemaining > 0 && this.sim.phase === 'racing' && !pig.finished;
+          const boosting =
+            pig.burstRemaining > 0 && this.sim.phase === 'racing' && !pig.finished;
           vis.rocketFlame.visible = boosting;
           if (boosting) {
-            const flameIdx = Math.floor(this.worldClock * 20) % this.pigArt.rocketFlameFrames.length;
-            vis.rocketFlame.texture = this.pigArt.rocketFlameFrames[flameIdx]!;
+            const flameIdx =
+              Math.floor(this.worldClock * 20) % this.fxArt.rocketFlameFrames.length;
+            vis.rocketFlame.texture = this.fxArt.rocketFlameFrames[flameIdx]!;
             vis.smokeTimer -= dtSec;
             if (vis.smokeTimer <= 0) {
               vis.smokeTimer = 0.055;
@@ -527,15 +535,69 @@ export class RaceScene {
       }
     }
 
-    // 7) Update chunky pixel particles
     this.updateParticles(dtSec);
 
-    // 8) Emit HUD progress snapshot at ~20Hz or immediately on phase transition
     this.hudEmitAccum += dtSec;
     if (this.hudEmitAccum >= 0.05 || this.sim.phase !== this.lastPhase) {
       this.hudEmitAccum = 0;
       this.lastPhase = this.sim.phase;
       this.emitHudSnapshot();
+    }
+  }
+
+  private syncWorldPhenomena(): void {
+    if (!this.fxArt) return;
+
+    // 1) Dropped dark glossy Oil puddles on track surface
+    const activeOilIds = new Set<number>();
+    for (const p of this.sim.oilPuddles) {
+      activeOilIds.add(p.id);
+      let sp = this.oilSprites.get(p.id);
+      if (!sp) {
+        sp = new Sprite(this.fxArt.oilPuddle);
+        sp.anchor.set(0.5, 0.55);
+        sp.position.set(Math.round(p.x), Math.round(p.y));
+        sp.rotation = p.slopeRad;
+        this.oilLayer.addChild(sp);
+        this.oilSprites.set(p.id, sp);
+      }
+      sp.alpha = Math.min(1, p.life / 1.5);
+    }
+    for (const [id, sp] of this.oilSprites.entries()) {
+      if (!activeOilIds.has(id)) {
+        this.oilLayer.removeChild(sp);
+        sp.destroy();
+        this.oilSprites.delete(id);
+      }
+    }
+
+    // 2) Rising warm Flame thermal columns
+    const activeThermalIds = new Set<number>();
+    const thermalFrame =
+      Math.floor(this.worldClock * 10) % this.fxArt.thermalColumnFrames.length;
+    for (const col of this.sim.thermalColumns) {
+      activeThermalIds.add(col.id);
+      let sp = this.thermalSprites.get(col.id);
+      if (!sp) {
+        sp = new Sprite(this.fxArt.thermalColumnFrames[0]!);
+        sp.anchor.set(0.5, 1);
+        sp.position.set(Math.round(col.x), Math.round(col.baseY) + 2);
+        sp.width = Math.round(col.width);
+        sp.height = Math.round(col.height);
+        this.thermalLayer.addChild(sp);
+        this.thermalSprites.set(col.id, sp);
+      }
+      sp.texture = this.fxArt.thermalColumnFrames[thermalFrame]!;
+      const fadeIn = Math.min(1, col.age / 0.25);
+      const fadeOut = Math.min(1, col.life / 0.8);
+      sp.alpha = Math.min(fadeIn, fadeOut) * 0.92;
+    }
+    for (const [id, sp] of this.thermalSprites.entries()) {
+      if (!activeThermalIds.has(id)) {
+        this.thermalLayer.removeChild(sp);
+        sp.destroy();
+        this.thermalSprites.delete(id);
+      }
     }
   }
 
@@ -581,6 +643,42 @@ export class RaceScene {
       case 'struggle_hop':
         this.spawnParticles(ev.x, ev.y, 'dust', 4, -8, -22);
         break;
+      case 'oil_drop':
+        foleyAudio.playOilDrip();
+        this.spawnParticles(ev.x, ev.y, 'oil', 3, -10, -18);
+        break;
+      case 'oil_slip':
+        foleyAudio.playOilDrip();
+        this.spawnParticles(ev.x, ev.y, 'oil', 5, -18, -36);
+        break;
+      case 'skis_surge':
+        foleyAudio.playSkisGlide();
+        this.spawnParticles(ev.x - 8, ev.y, 'oil', 4, -36, -24);
+        this.spawnParticles(ev.x - 8, ev.y, 'spark', 2, -28, -16);
+        break;
+      case 'flame_vent':
+        foleyAudio.playFlamePuff();
+        this.spawnParticles(ev.x, ev.y, 'ember', 5, -8, -44);
+        break;
+      case 'flame_jostle':
+        foleyAudio.playFlamePuff();
+        this.spawnParticles(ev.x, ev.y, 'ember', 5, -18, -42);
+        this.spawnParticles(ev.x, ev.y, 'smoke', 3, -10, -30);
+        break;
+      case 'glider_thermal':
+        foleyAudio.playGliderWhoosh();
+        this.spawnParticles(ev.x, ev.y + 6, 'ember', 4, -14, -46);
+        this.spawnParticles(ev.x, ev.y + 6, 'dust', 3, -18, -24);
+        break;
+      case 'bumper_ram':
+        foleyAudio.playBumperClang(ev.intensity ?? 0.9);
+        this.spawnParticles(ev.x, ev.y, 'spark', 6, 12, -36);
+        break;
+      case 'coil_rebound':
+        foleyAudio.playCoilSnap();
+        this.spawnParticles(ev.x, ev.y, 'spark', 5, -24, -26);
+        this.spawnParticles(ev.x, ev.y, 'dust', 4, -20, -18);
+        break;
       case 'pig_finish':
         if (ev.placement === 1) {
           foleyAudio.playFinishBell();
@@ -599,27 +697,28 @@ export class RaceScene {
   private spawnParticles(
     x: number,
     y: number,
-    kind: keyof RacePigSpriteSet['particles'],
+    kind: keyof RaceVisualAssets['particles'],
     count: number,
     baseVx: number,
     baseVy: number,
   ): void {
-    if (!this.pigArt) return;
-    const tex = this.pigArt.particles[kind];
+    if (!this.fxArt) return;
+    const tex = this.fxArt.particles[kind];
 
     for (let i = 0; i < count; i++) {
-      if (this.particles.length >= 110) break;
+      if (this.particles.length >= 120) break;
       const sp = new Sprite(tex);
       sp.anchor.set(0.5);
       sp.position.set(x + (Math.random() - 0.5) * 6, y + (Math.random() - 0.5) * 4);
       this.particleLayer.addChild(sp);
 
-      const maxLife = kind === 'smoke' ? 0.42 : kind === 'spark' ? 0.3 : 0.55;
+      const rising = kind === 'smoke' || kind === 'ember';
+      const maxLife = kind === 'smoke' || kind === 'ember' ? 0.45 : kind === 'spark' ? 0.3 : 0.55;
       this.particles.push({
         sprite: sp,
         vx: baseVx + (Math.random() - 0.5) * 34,
         vy: baseVy + (Math.random() - 0.5) * 28,
-        gravity: kind === 'smoke' ? -18 : 135,
+        gravity: rising ? -26 : 135,
         life: maxLife,
         maxLife,
       });
@@ -646,14 +745,18 @@ export class RaceScene {
   private emitHudSnapshot(): void {
     const pigs: RaceHudPigSnapshot[] = this.sim.pigs.map((p) => ({
       index: p.index,
+      slotIndex: p.slotIndex,
+      name: p.name,
       tag: p.tag,
       isHuman: p.isHuman,
-      accentHex: p.spec.accentHex,
+      accentHex: p.accentHex,
+      moveId: p.loadout.moveId,
+      itemId: p.loadout.itemId,
       progress: this.sim.getPigProgress(p),
       finished: p.finished,
     }));
 
-    this.callbacks.onHudUpdate({
+    this.onHudUpdate({
       phase: this.sim.phase,
       seed: this.sim.track.seed,
       elapsedSec: this.sim.raceElapsedSec,
@@ -668,11 +771,18 @@ export class RaceScene {
     window.removeEventListener('orientationchange', this.onWindowResize);
     this.sim.destroy();
 
-    // Release procedural textures cleanly
     for (const tex of this.pipTextures) {
       tex.destroy(true);
     }
     this.pipTextures = [];
+
+    for (const vis of this.pigVisuals) {
+      vis.textures.baseFrames.forEach((t) => t.destroy(true));
+      vis.textures.leapFrame.destroy(true);
+      vis.textures.gliderFrames.forEach((t) => t.destroy(true));
+      vis.textures.coilSnapFrame.destroy(true);
+    }
+    this.pigVisuals = [];
 
     if (this.envArt) {
       this.envArt.sky.destroy(true);
@@ -691,12 +801,12 @@ export class RaceScene {
       this.envArt = null;
     }
 
-    if (this.pigArt) {
-      Object.values(this.pigArt.frames).forEach((arr) => arr.forEach((t) => t.destroy(true)));
-      this.pigArt.rocketFlameFrames.forEach((t) => t.destroy(true));
-      this.pigArt.hopperLeapFrame.destroy(true);
-      Object.values(this.pigArt.particles).forEach((t) => t.destroy(true));
-      this.pigArt = null;
+    if (this.fxArt) {
+      this.fxArt.rocketFlameFrames.forEach((t) => t.destroy(true));
+      this.fxArt.oilPuddle.destroy(true);
+      this.fxArt.thermalColumnFrames.forEach((t) => t.destroy(true));
+      Object.values(this.fxArt.particles).forEach((t) => t.destroy(true));
+      this.fxArt = null;
     }
 
     this.app?.destroy(true);

@@ -127,7 +127,16 @@ export function renderWoodenPlankSvg(
   selected: boolean,
 ): string {
   const isPlay = variant === 'play';
-  const W = isPlay ? 104 : 92;
+  const textScale = 2;
+  const textSpacing = label.length > 7 ? 1 : 2;
+  const upper = label.toUpperCase();
+  const glyphs = Array.from(upper).map((ch) => PIXEL_FONT_5X7[ch] ?? PIXEL_FONT_5X7[' ']!);
+  const textW =
+    glyphs.reduce((acc, g) => acc + (g[0]?.length ?? 3) * textScale, 0) +
+    Math.max(0, glyphs.length - 1) * textSpacing;
+
+  const baseW = isPlay ? 104 : 92;
+  const W = Math.max(baseW, textW + 34);
   const H = isPlay ? 30 : 25;
 
   const topEdge = isPlay ? '#C48858' : selected ? PALETTE.woodHighlight : PALETTE.woodLight;
@@ -263,10 +272,9 @@ export function renderWoodenPlankSvg(
   }
 
   // 7) Carved / painted crisp pixel lettering centered on plank
-  const textScale = 2;
   const textTop = Math.floor((bodyTop + bodyBot + 1 - 7 * textScale) / 2);
   const textCenter = variant === 'left' ? Math.floor(W / 2) + 3 : variant === 'right' ? Math.floor(W / 2) - 3 : Math.floor(W / 2);
-  parts.push(buildPixelTextRects(label, textCenter, textTop, textFill, PALETTE.outline, textScale, 2));
+  parts.push(buildPixelTextRects(label, textCenter, textTop, textFill, PALETTE.outline, textScale, textSpacing));
 
   return `<svg class="plank-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" shape-rendering="crispEdges" aria-hidden="true">${parts.join('')}</svg>`;
 }

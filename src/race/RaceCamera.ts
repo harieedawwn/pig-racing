@@ -38,10 +38,11 @@ export class RaceCamera {
     this.mode = mode;
   }
 
-  public cycleMode(): CameraFocusMode {
+  public cycleMode(pigCount = 4): CameraFocusMode {
+    const maxIdx = Math.max(0, Math.min(3, pigCount - 1));
     if (this.mode === 'pack') {
       this.mode = 0;
-    } else if (this.mode < 3) {
+    } else if (this.mode < maxIdx) {
       this.mode = (this.mode + 1) as 1 | 2 | 3;
     } else {
       this.mode = 'pack';
@@ -113,6 +114,14 @@ export class RaceCamera {
       const minZoom = isPortrait ? 0.72 : 0.76;
       const desiredSpreadZoom = (logicalViewW * 0.58) / Math.max(120, spreadX + 160);
       targetZoom = Math.max(minZoom, Math.min(maxZoom, desiredSpreadZoom));
+
+      // Keep the leading pig comfortably inside the right edge even during breakaways on portrait phones
+      const halfVisW = (logicalViewW * 0.5) / targetZoom;
+      const leaderRightMargin = isPortrait ? 52 : 76;
+      const minTargetForLeader = frontX - Math.max(24, halfVisW - leaderRightMargin);
+      if (targetX < minTargetForLeader) {
+        targetX = minTargetForLeader;
+      }
     }
 
     // Clamp zoom & horizontal bounds cleanly to the track world
