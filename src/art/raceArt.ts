@@ -207,6 +207,7 @@ export interface RaceEnvironmentArt {
   readonly nearHills: Texture;
   readonly clouds: Texture[];
   readonly startBarn: Texture;
+  readonly startPaddockFence: Texture;
   readonly startGate: Texture;
   readonly semaphoreTextures: readonly [Texture, Texture, Texture, Texture];
   readonly finishArch: Texture;
@@ -1165,18 +1166,22 @@ function buildMudSignTexture(): Texture {
  */
 function buildTerrainChunks(track: TrackData, biome: BiomeSpec): TerrainChunk[] {
   const CHUNK_W = 512;
+  const LEFT_EXTEND_X = -512;
+  const RIGHT_EXTEND_X = track.worldEndX + 512;
   const topY = Math.floor(track.minY) - 24;
   const bottomY = Math.ceil(track.maxY) + 380;
   const chunkH = bottomY - topY;
   const chunks: TerrainChunk[] = [];
+
+  const posMod = (n: number, m: number): number => ((n % m) + m) % m;
 
   const surfaceAtX = (wx: number): SurfaceKind => {
     const idx = Math.max(0, Math.min(track.samples.length - 1, Math.floor(wx / track.sampleStep)));
     return track.samples[idx]!.surface;
   };
 
-  for (let startX = 0; startX < track.worldEndX + 80; startX += CHUNK_W) {
-    const w = Math.min(CHUNK_W, track.worldEndX + 80 - startX);
+  for (let startX = LEFT_EXTEND_X; startX < RIGHT_EXTEND_X; startX += CHUNK_W) {
+    const w = Math.min(CHUNK_W, RIGHT_EXTEND_X - startX);
     if (w <= 0) break;
     const buf = new PixelBuffer(w, chunkH);
 
@@ -1184,11 +1189,12 @@ function buildTerrainChunks(track: TrackData, biome: BiomeSpec): TerrainChunk[] 
     for (let lx = 0; lx < w; lx++) {
       const wx = startX + lx;
       if (surfaceAtX(wx) !== 'wood_ramp') continue;
-      if (wx % 28 === 0 || wx % 28 === 1 || wx % 28 === 2 || wx % 28 === 3) {
+      const m28 = posMod(wx, 28);
+      if (m28 <= 3) {
         const gy = Math.round(sampleHeightAt(track.samples, track.sampleStep, wx)) - topY;
         for (let py = gy + 6; py < Math.min(chunkH, gy + 56); py++) {
-          const edge = wx % 28 === 0 || wx % 28 === 3;
-          buf.set(lx, py, edge ? PALETTE.outline : wx % 28 === 1 ? PALETTE.woodLight : PALETTE.woodDark);
+          const edge = m28 === 0 || m28 === 3;
+          buf.set(lx, py, edge ? PALETTE.outline : m28 === 1 ? PALETTE.woodLight : PALETTE.woodDark);
         }
       }
     }
@@ -1233,10 +1239,12 @@ function buildTerrainChunks(track: TrackData, biome: BiomeSpec): TerrainChunk[] 
           }
         } else if (surf === 'mud') {
           if (depth <= 3) {
-            const sheen = (wx % 26) >= 6 && (wx % 26) <= 16;
+            const m26 = posMod(wx, 26);
+            const sheen = m26 >= 6 && m26 <= 16;
             buf.set(lx, py, sheen && depth === 2 ? biome.mudSheen : biome.mudTop);
           } else if (depth <= 11 + (scallop >> 1)) {
-            const ripple = depth === 7 && (wx % 32) >= 4 && (wx % 32) <= 18;
+            const m32 = posMod(wx, 32);
+            const ripple = depth === 7 && m32 >= 4 && m32 <= 18;
             buf.set(lx, py, ripple ? biome.soilTop : biome.mudDeep);
           } else if (depth === 12 + (scallop >> 1)) {
             buf.set(lx, py, PALETTE.outline);
@@ -1247,7 +1255,7 @@ function buildTerrainChunks(track: TrackData, biome: BiomeSpec): TerrainChunk[] 
           if (depth <= 3) {
             buf.set(lx, py, PALETTE.woodHighlight);
           } else if (depth <= 7) {
-            const seam = wx % 14 === 0;
+            const seam = posMod(wx, 14) === 0;
             buf.set(lx, py, seam ? PALETTE.woodDeep : PALETTE.woodLight);
           } else if (depth <= 9) {
             buf.set(lx, py, PALETTE.woodDark);
@@ -1259,14 +1267,14 @@ function buildTerrainChunks(track: TrackData, biome: BiomeSpec): TerrainChunk[] 
         } else if (surf === 'cobble') {
           if (depth <= 9) {
             const stoneIdx = Math.floor(wx / 11);
-            const localStoneX = wx % 11;
+            const localStoneX = posMod(wx, 11);
             const isJoint = localStoneX === 0 || depth === 9;
             if (isJoint) {
               buf.set(lx, py, PALETTE.outline);
             } else if (depth === 2 || (depth === 3 && localStoneX < 8)) {
-              buf.set(lx, py, stoneIdx % 2 === 0 ? PALETTE.ironLight : '#7A8089');
+              buf.set(lx, py, posMod(stoneIdx, 2) === 0 ? PALETTE.ironLight : '#7A8089');
             } else if (depth <= 7) {
-              buf.set(lx, py, stoneIdx % 2 === 0 ? PALETTE.ironMid : '#4D525B');
+              buf.set(lx, py, posMod(stoneIdx, 2) === 0 ? PALETTE.ironMid : '#4D525B');
             } else {
               buf.set(lx, py, PALETTE.ironDark);
             }
@@ -1275,7 +1283,8 @@ function buildTerrainChunks(track: TrackData, biome: BiomeSpec): TerrainChunk[] 
           }
         } else if (surf === 'oil') {
           if (depth <= 5) {
-            const gloss = (wx % 22) >= 4 && (wx % 22) <= 13;
+            const m22 = posMod(wx, 22);
+            const gloss = m22 >= 4 && m22 <= 13;
             buf.set(
               lx,
               py,
@@ -1294,7 +1303,8 @@ function buildTerrainChunks(track: TrackData, biome: BiomeSpec): TerrainChunk[] 
           }
         } else if (surf === 'stream') {
           if (depth <= 4) {
-            const ripple = (wx % 20) >= 3 && (wx % 20) <= 11;
+            const m20 = posMod(wx, 20);
+            const ripple = m20 >= 3 && m20 <= 11;
             buf.set(
               lx,
               py,
@@ -1305,7 +1315,8 @@ function buildTerrainChunks(track: TrackData, biome: BiomeSpec): TerrainChunk[] 
                   : biome.streamMid,
             );
           } else if (depth <= 10) {
-            const stone = (wx % 15) >= 4 && (wx % 15) <= 9 && depth >= 7;
+            const m15 = posMod(wx, 15);
+            const stone = m15 >= 4 && m15 <= 9 && depth >= 7;
             buf.set(lx, py, stone ? PALETTE.puddleDark : biome.streamDeep);
           } else if (depth === 11) {
             buf.set(lx, py, PALETTE.outline);
@@ -1333,7 +1344,7 @@ function buildTerrainChunks(track: TrackData, biome: BiomeSpec): TerrainChunk[] 
 
     // 3) Chunky subterranean stone clusters & biome-matched grass tufts / autumn leaves
     let cursor = 14;
-    let stoneIndex = Math.floor(startX / 37);
+    let stoneIndex = Math.abs(Math.floor(startX / 37)) + 1;
     while (cursor < w - 18) {
       const wx = startX + cursor;
       const surf = surfaceAtX(wx);
@@ -1485,6 +1496,50 @@ function buildWindStreakTexture(): Texture {
   return toNearestTex(buf);
 }
 
+/** Sturdy rustic split-rail wooden paddock fence + hay bales & trough extending left of start barn. */
+function buildStartPaddockFenceTexture(): Texture {
+  const w = 480;
+  const h = 44;
+  const buf = new PixelBuffer(w, h);
+
+  // Two continuous weathered wooden horizontal rails
+  buf.fillRect(0, 16, w, 5, PALETTE.outline);
+  buf.fillRect(0, 17, w, 3, PALETTE.woodMid);
+  buf.fillRect(0, 17, w, 1, PALETTE.woodHighlight);
+
+  buf.fillRect(0, 28, w, 5, PALETTE.outline);
+  buf.fillRect(0, 29, w, 3, PALETTE.woodDark);
+  buf.fillRect(0, 29, w, 1, PALETTE.woodLight);
+
+  // Sturdy vertical fence posts every 44px with iron nails
+  for (let px = 12; px < w - 8; px += 44) {
+    buf.fillRect(px, 10, 7, 34, PALETTE.outline);
+    buf.fillRect(px + 1, 11, 3, 32, PALETTE.woodLight);
+    buf.fillRect(px + 4, 11, 2, 32, PALETTE.woodDeep);
+    buf.set(px + 2, 11, PALETTE.woodHighlight);
+    buf.set(px + 3, 18, PALETTE.ironLight);
+    buf.set(px + 3, 30, PALETTE.ironLight);
+  }
+
+  // Cozy stacked barnyard hay bales & wooden trough tucked along the left apron
+  for (const bx of [118, 144, 312]) {
+    buf.fillRect(bx, 26, 22, 16, PALETTE.outline);
+    buf.fillRect(bx + 1, 27, 20, 14, PALETTE.hayMid);
+    buf.fillRect(bx + 1, 27, 20, 3, PALETTE.hayLight);
+    buf.fillRect(bx + 1, 38, 20, 3, PALETTE.hayDark);
+    buf.fillRect(bx + 6, 27, 2, 14, PALETTE.woodDark);
+    buf.fillRect(bx + 14, 27, 2, 14, PALETTE.woodDark);
+  }
+  // Wooden water trough near barn apron
+  buf.fillRect(216, 30, 32, 12, PALETTE.outline);
+  buf.fillRect(217, 31, 30, 10, PALETTE.woodMid);
+  buf.fillRect(218, 31, 28, 3, PALETTE.goggleBlue);
+  buf.fillRect(220, 31, 12, 1, PALETTE.goggleBlueLight);
+  buf.fillRect(217, 38, 30, 3, PALETTE.woodDeep);
+
+  return toNearestTex(buf);
+}
+
 export function createRaceEnvironmentArt(track: TrackData): RaceEnvironmentArt {
   const biomeId = selectFarmBiome(track.seed);
   const biome = BIOME_SPECS[biomeId];
@@ -1497,6 +1552,7 @@ export function createRaceEnvironmentArt(track: TrackData): RaceEnvironmentArt {
     nearHills: buildNearParallaxTexture(biome),
     clouds: buildBiomeClouds(biome),
     startBarn: buildStartBarnTexture(),
+    startPaddockFence: buildStartPaddockFenceTexture(),
     startGate: buildStartGateTexture(),
     semaphoreTextures: buildSemaphoreTextures(),
     finishArch: buildFinishArchTexture(),

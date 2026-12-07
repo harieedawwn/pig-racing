@@ -129,10 +129,13 @@ export class RaceCamera {
       }
     }
 
-    // Clamp zoom & horizontal bounds cleanly to the track world
+    // Clamp zoom & horizontal bounds cleanly inside extended [-512, worldEndX + 512] terrain
+    // so NO viewport (Desktop, Portrait, Landscape, or ultra-wide) ever reveals an exposed cliff edge!
     const halfVisibleW = (logicalViewW * 0.5) / targetZoom;
-    const minCamX = Math.max(40, halfVisibleW - 18);
-    const maxCamX = Math.max(minCamX, this.track.worldEndX - halfVisibleW + 24);
+    const terrainLeftEdge = -440;
+    const terrainRightEdge = this.track.worldEndX + 440;
+    const minCamX = Math.max(40, terrainLeftEdge + halfVisibleW);
+    const maxCamX = Math.max(minCamX, terrainRightEdge - halfVisibleW);
     targetX = Math.max(minCamX, Math.min(maxCamX, targetX));
 
     // Keep terrain cleanly framed slightly below vertical center (giving sky & HUD breathing room)

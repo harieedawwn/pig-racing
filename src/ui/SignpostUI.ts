@@ -1,6 +1,7 @@
 import { foleyAudio, type VolumeStep } from '../audio/foley';
 import type { GameSettings, HeatCountOption } from '../game/matchState';
 import { PALETTE } from '../palette';
+import { fullscreenController } from './fullscreen';
 import {
   renderPixelIconSvg,
   renderPixelTextSvg,
@@ -30,12 +31,14 @@ export interface SignpostUICallbacks {
   readonly onPlay: (playerCount: PlayerCount) => void;
   readonly onUpdateSettings: (next: GameSettings) => void;
   readonly onResetAll: () => GameSettings;
+  readonly onSettingsOpenChange?: (open: boolean) => void;
 }
 
 /**
  * Diegetic Wooden Signpost UI overlay for Swine Speedway (Title Screen + Expanded Settings Modal).
  * - Unmistakably highlighted active 1P-4P plank
  * - Tactile 4-step wooden VOL bar (25%-100%, persisted) right beside SOUND ON/OFF
+ * - FULLSCREEN: ON / OFF toggle (persisted + 'F' shortcut on PC)
  * - COOLDOWN: ON / OFF toggle for multi-heat cups
  * - 2-tap inline SURE? confirmation (3s) on destructive RESET
  */
@@ -47,6 +50,9 @@ export class SignpostUI {
   private settingsOpen = false;
   private resetConfirming = false;
   private resetConfirmTimer: number | null = null;
+  private backToastVisible = false;
+  private backToastTimer: number | null = null;
+  private unsubFullscreen: (() => void) | null = null;
 
   constructor(
     root: HTMLElement,
@@ -58,16 +64,43 @@ export class SignpostUI {
     this.callbacks = callbacks;
     this.playerCount = initialPlayerCount;
     this.settings = { ...initialSettings };
+    this.unsubFullscreen = fullscreenController.onPreferenceChange(() => {
+      if (this.settingsOpen) this.render();
+    });
     this.render();
     window.addEventListener('keydown', this.onKeyDown);
   }
 
+  public isSettingsOpen(): boolean {
+    return this.settingsOpen;
+  }
+
+  public closeSettings(silent = false): boolean {
+    if (!this.settingsOpen) return false;
+    if (!silent) foleyAudio.playPegClick();
+    this.clearResetConfirm();
+    this.settingsOpen = false;
+    this.render();
+    return true;
+  }
+
+  public showBackExitToast(): void {
+    this.backToastVisible = true;
+    if (this.backToastTimer !== null) {
+      window.clearTimeout(this.backToastTimer);
+    }
+    this.backToastTimer = window.setTimeout(() => {
+      this.backToastVisible = false;
+      this.backToastTimer = null;
+      this.render();
+    }, 2000);
+    this.render();
+  }
+
   private onKeyDown = (e: KeyboardEvent): void => {
     if (e.key === 'Escape' && this.settingsOpen) {
-      foleyAudio.playPegClick();
-      this.clearResetConfirm();
-      this.settingsOpen = false;
-      this.render();
+      this.closeSettings();
+      this.callbacks.onSettingsOpenChange?.(false);
     }
   };
 
@@ -106,10 +139,17 @@ export class SignpostUI {
     this.render();
   }
 
+  private toggleFullscreen(): void {
+    foleyAudio.playPegClick();
+    fullscreenController.togglePreference();
+    this.render();
+  }
+
   private toggleSettings(): void {
     foleyAudio.playPegClick();
     this.clearResetConfirm();
     this.settingsOpen = !this.settingsOpen;
+    this.callbacks.onSettingsOpenChange?.(this.settingsOpen);
     this.render();
   }
 
@@ -166,6 +206,7 @@ export class SignpostUI {
     this.playerCount = 2;
     foleyAudio.setMuted(false);
     foleyAudio.setVolumeStep(4);
+    fullscreenController.setAutoEnabled(true);
     this.settings = { ...this.callbacks.onResetAll() };
     foleyAudio.playBoardThud();
     this.render();
@@ -174,6 +215,7 @@ export class SignpostUI {
   private render(): void {
     const muted = foleyAudio.isMuted();
     const volStep = foleyAudio.getVolumeStep();
+    const fullscreenOn = fullscreenController.isAutoEnabled();
     const { heatsTotal, fillBots, chaosMode, cooldownEnabled } = this.settings;
 
     const playerButtonsHtml = PLAYER_OPTIONS.map((opt) => {
@@ -279,6 +321,26 @@ export class SignpostUI {
                     letterSpacing: 1,
                   })}
                   <span class="sr-only">${muted ? 'OFF' : 'ON'}</span>
+                </button>
+              </div>
+
+              <div class="settings-row">
+                <span class="settings-label">
+                  ${renderPixelTextSvg('FULLSCREEN', { fill: PALETTE.creamMid, scale: 2, letterSpacing: 1 })}
+                  <span class="sr-only">FULLSCREEN</span>
+                </span>
+                <button
+                  type="button"
+                  id="btn-settings-fullscreen"
+                  class="wood-chip-btn${fullscreenOn ? ' is-on' : ' is-off'}"
+                  aria-pressed="${fullscreenOn ? 'true' : 'false'}"
+                >
+                  ${renderPixelTextSvg(fullscreenOn ? 'ON' : 'OFF', {
+                    fill: fullscreenOn ? PALETTE.creamLight : PALETTE.creamDark,
+                    scale: 2,
+                    letterSpacing: 1,
+                  })}
+                  <span class="sr-only">${fullscreenOn ? 'ON' : 'OFF'}</span>
                 </button>
               </div>
 
@@ -393,7 +455,7 @@ export class SignpostUI {
                 </button>
               </div>
 
-              <div class="settings-row">
+              <div class="settings-row settings-row--reset">
                 <span class="settings-label">
                   ${renderPixelTextSvg('RESET', { fill: PALETTE.creamMid, scale: 2, letterSpacing: 1 })}
                   <span class="sr-only">RESET</span>
@@ -414,6 +476,16 @@ export class SignpostUI {
               </div>
             </div>
           </div>
+        </div>
+      `
+          : ''
+      }
+
+      ${
+        this.backToastVisible
+          ? `
+        <div class="back-exit-toast" id="back-exit-toast" role="status" aria-live="polite">
+          ${renderPixelTextSvg('BACK AGAIN', { fill: PALETTE.bootYellowLight, scale: 2, letterSpacing: 1 })}
         </div>
       `
           : ''
@@ -439,6 +511,7 @@ export class SignpostUI {
 
     this.root.querySelector('#btn-settings-close')?.addEventListener('click', () => this.toggleSettings());
     this.root.querySelector('#btn-settings-sound')?.addEventListener('click', () => this.toggleSound());
+    this.root.querySelector('#btn-settings-fullscreen')?.addEventListener('click', () => this.toggleFullscreen());
     this.root.querySelectorAll<HTMLButtonElement>('[data-vol]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const step = Number(btn.dataset.vol) as VolumeStep;
@@ -462,6 +535,12 @@ export class SignpostUI {
 
   public destroy(): void {
     this.clearResetConfirm();
+    if (this.backToastTimer !== null) {
+      window.clearTimeout(this.backToastTimer);
+      this.backToastTimer = null;
+    }
+    this.unsubFullscreen?.();
+    this.unsubFullscreen = null;
     window.removeEventListener('keydown', this.onKeyDown);
     this.root.innerHTML = '';
   }

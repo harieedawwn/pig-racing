@@ -30,6 +30,8 @@ export interface PigRenderSpec {
   readonly balloonActive?: boolean;
   readonly burrowing?: boolean;
   readonly chiliHot?: boolean;
+  /** Optional crisp 1px outer player-color matte pixel rim (zero blur/glow) */
+  readonly rimHex?: string;
 }
 
 export interface RacerTexturePack {
@@ -80,6 +82,49 @@ function makeNearestTex(buf: PixelBuffer): Texture {
   const tex = Texture.from(buf.toCanvas());
   tex.source.scaleMode = 'nearest';
   return tex;
+}
+
+/**
+ * Maps each player slot's rustic accent color to a crisp, earthy matte 1px pixel rim tone
+ * (Red #D44A3E, Blue #4A8BC4, Yellow/Gold #D9A73B, Green #5DA34A).
+ */
+export function resolvePlayerRimHex(accentHex: string, fallbackHex?: string): string {
+  switch (accentHex.toUpperCase()) {
+    case '#9E3B33':
+      return '#D44A3E';
+    case '#4F7E99':
+      return '#4A8BC4';
+    case '#D49E2A':
+      return '#D9A73B';
+    case '#557335':
+      return '#5DA34A';
+    default:
+      return fallbackHex ?? accentHex;
+  }
+}
+
+/**
+ * Applies a subtle, crisp 1px cardinal-neighbor (4-way) matte pixel rim outside the
+ * existing #241712 dark silhouette outline — ZERO blur, ZERO glow, pure nearest-neighbor pixels.
+ */
+function applyOuterColorRim(buf: PixelBuffer, rimHex: string): void {
+  const toRim: Array<[number, number]> = [];
+  for (let y = 0; y < buf.height; y++) {
+    for (let x = 0; x < buf.width; x++) {
+      if (buf.getAlpha(x, y) > 0) continue;
+      if (
+        buf.getAlpha(x - 1, y) > 0 ||
+        buf.getAlpha(x + 1, y) > 0 ||
+        buf.getAlpha(x, y - 1) > 0 ||
+        buf.getAlpha(x, y + 1) > 0
+      ) {
+        toRim.push([x, y]);
+      }
+    }
+  }
+  for (const [x, y] of toRim) {
+    buf.set(x, y, rimHex, 232);
+  }
 }
 
 /**
@@ -150,15 +195,15 @@ const TAIL_WAG_DY = [0, 0, -1, -1, 0, 1, 1, 0] as const;
 const FLAP_WING_OFFSETS = [-6, -4, -1, 2, 4, 2, -1, -4] as const;
 
 /**
- * Renders a crisp 44x40 pixel-art racing pig wearing ANY of the 8 Moves + 12 Items
+ * Renders a crisp 46x42 pixel-art racing pig wearing ANY of the 8 Moves + 12 Items
  * with true 8-frame quadruped locomotion biomechanics while keeping the cute pink
  * snout, expressive eye, floppy front ear, plump pink belly, and curly tail unmistakably
  * readable on every single loadout!
  */
 export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
-  const buf = new PixelBuffer(44, 40);
-  const ox = 6;
-  const oy = 6;
+  const buf = new PixelBuffer(46, 42);
+  const ox = 7;
+  const oy = 7;
 
   const f = ((spec.frameIdx % RACE_PIG_FRAME_COUNT) + RACE_PIG_FRAME_COUNT) % RACE_PIG_FRAME_COUNT;
   const gliderOpen = spec.gliderOpen ?? false;
@@ -625,8 +670,8 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
     }
   } else if (spec.itemId === 'glider') {
     if (gliderOpen) {
-      // Crisp canvas & wood hang-glider floating cleanly OVERHEAD (y = 1..6) — zero face/ear overlap!
-      const gy = 2 + Math.min(0, bob);
+      // Crisp canvas & wood hang-glider floating cleanly OVERHEAD (y = 3..8) — zero face/ear overlap!
+      const gy = 3 + Math.min(0, bob);
       buf.fillRect(ox + 5, gy, 24, 5, PALETTE.creamLight);
       buf.fillRect(ox + 7, gy + 1, 20, 3, PALETTE.creamMid);
       buf.fillRect(ox + 5, gy, 24, 1, PALETTE.woodLight);
@@ -677,7 +722,7 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
     buf.fillRect(ox + 11, oy + 19 + bob, 2, 2, PALETTE.ironLight);
   } else if (spec.itemId === 'balloon' && balloonActive) {
     // Cheerful glossy farm-red balloon floating HIGH OVERHEAD on a crisp 1px taut string!
-    const by = 4 + (f % 4 < 2 ? 0 : 1);
+    const by = 6 + (f % 4 < 2 ? 0 : 1);
     buf.drawLine(ox + 14, by + 4, ox + 14, oy + 12 + bob, PALETTE.creamMid);
     buf.fillEllipse(ox + 14, by, 5, 4, PALETTE.barnRedLight);
     buf.fillRect(ox + 12, by - 2, 2, 2, PALETTE.pigHighlight);
@@ -693,6 +738,11 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
 
   // Crisp 1px Style A dark outline around the entire pig & gear
   buf.applyOutline(PALETTE.outline);
+
+  // Subtle crisp 1px player-color outer matte pixel rim (zero blur/glow) for instant pack readability!
+  if (spec.rimHex) {
+    applyOuterColorRim(buf, spec.rimHex);
+  }
 
   // ---------------------------------------------------------------------------
   // 10) CRISP EXPRESSIVE FACE DETAILS (Drawn cleanly OVER outline pass!)
@@ -763,6 +813,7 @@ export function createRacerTexturePack(
   accentLightHex: string,
   accentDarkHex: string,
 ): RacerTexturePack {
+  const rimHex = resolvePlayerRimHex(accentHex, accentLightHex);
   const bake = (frameIdx: number, extra: Partial<PigRenderSpec> = {}): Texture =>
     makeNearestTex(
       renderPigLoadoutBuffer({
@@ -771,6 +822,7 @@ export function createRacerTexturePack(
         accentHex,
         accentLightHex,
         accentDarkHex,
+        rimHex,
         frameIdx,
         ...extra,
       }),

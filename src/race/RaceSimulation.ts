@@ -310,6 +310,7 @@ export class RaceSimulation {
   private finishCounter = 0;
   private emittedBeats = 0;
   private nextPhenomenonId = 1;
+  private pigCollisionsEnabled = false;
 
   constructor(options: RaceSimOptions) {
     this.chaosMode = options.chaosMode ?? 'std';
@@ -525,7 +526,8 @@ export class RaceSimulation {
 
   private buildPigs(racers: readonly RacerConfig[]): void {
     const count = racers.length;
-    const allSlots = [132, 160, 188, 216];
+    // Fair side-by-side neck-and-neck lineup right behind the drop gate (tiny 3.5u stagger, shuffled per heat!)
+    const allSlots = [204, 207.5, 211, 214.5];
     const activeSlots = allSlots.slice(4 - count);
     const shuffledIndices = this.rng.shuffle(racers.map((_, idx) => idx));
     const bodies: Matter.Body[] = [];
@@ -537,7 +539,7 @@ export class RaceSimulation {
       const it = tuneNorm(itemTune);
 
       const gridPos = shuffledIndices.indexOf(i);
-      const startX = activeSlots[gridPos >= 0 ? gridPos : i] ?? 170;
+      const startX = activeSlots[gridPos >= 0 ? gridPos : i] ?? 210;
 
       const isRoll = moveId === 'roll';
       const bodyW = isRoll ? 22 : moveId === 'spring' || moveId === 'pogo' ? 25 : 26;
@@ -590,7 +592,8 @@ export class RaceSimulation {
         label: `pig:${i}`,
         collisionFilter: {
           category: CAT_PIG,
-          mask: CAT_TERRAIN | CAT_PIG | CAT_HAY | CAT_GATE | CAT_OVERPASS,
+          // Pig-to-pig collision stays off behind the start gate & during the 0.42s launch grace to prevent overlap explosions!
+          mask: CAT_TERRAIN | CAT_HAY | CAT_GATE | CAT_OVERPASS,
         },
       });
 
@@ -1062,6 +1065,44 @@ export class RaceSimulation {
 
     if (this.phase === 'racing') {
       this.raceElapsedSec += dtSec;
+
+      if (!this.pigCollisionsEnabled && this.raceElapsedSec >= 0.42) {
+        let hasDeepOverlap = false;
+        for (let a = 0; a < this.pigs.length; a++) {
+          const pa = this.pigs[a]!.body.position;
+          for (let b = a + 1; b < this.pigs.length; b++) {
+            const pb = this.pigs[b]!.body.position;
+            if (Math.abs(pa.x - pb.x) < 22 && Math.abs(pa.y - pb.y) < 14) {
+              hasDeepOverlap = true;
+              break;
+            }
+          }
+          if (hasDeepOverlap) break;
+        }
+
+        if (!hasDeepOverlap || this.raceElapsedSec >= 0.9) {
+          if (hasDeepOverlap) {
+            // Gently separate any remaining overlapping pair by 1px before turning on solid pig collisions
+            const sorted = [...this.pigs].sort((a, b) => a.body.position.x - b.body.position.x);
+            for (let k = 1; k < sorted.length; k++) {
+              const prev = sorted[k - 1]!.body;
+              const cur = sorted[k]!.body;
+              const gap = cur.position.x - prev.position.x;
+              if (gap < 20 && Math.abs(cur.position.y - prev.position.y) < 14) {
+                Matter.Body.setPosition(cur, {
+                  x: cur.position.x + (20 - gap) * 0.35,
+                  y: cur.position.y - 1.5,
+                });
+              }
+            }
+          }
+          for (const pig of this.pigs) {
+            pig.body.collisionFilter.mask =
+              CAT_TERRAIN | CAT_PIG | CAT_HAY | CAT_GATE | CAT_OVERPASS;
+          }
+          this.pigCollisionsEnabled = true;
+        }
+      }
     }
 
     this.magnetLinks.length = 0;
@@ -1367,12 +1408,12 @@ export class RaceSimulation {
         }
       }
       if (target) {
-        const pullMag = (0.00048 - it * 0.00014) * body.mass; // PULL (-1) = stronger yank
-        if (body.velocity.x < 4.15) {
+        const pullMag = (0.00024 - it * 0.00007) * body.mass; // PULL (-1) = stronger yank
+        if (body.velocity.x < 3.55) {
           Matter.Body.applyForce(body, body.position, { x: pullMag, y: 0 });
         }
         Matter.Body.applyForce(target.body, target.body.position, {
-          x: -0.00024 * target.body.mass,
+          x: -0.00009 * target.body.mass,
           y: 0,
         });
         this.magnetLinks.push({
@@ -1920,10 +1961,10 @@ export class RaceSimulation {
 
     if (pig.grounded && pig.burstRemaining <= 0) {
       const grip = pig.surface === 'oil' ? 0.3 : pig.surface === 'mud' ? 0.54 : 1.0;
-      const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * (0.00095 + u * 0.00022) * skisMod : 0;
-      const speedGap = Math.max(0, 2.66 + u * 0.14 - body.velocity.x);
+      const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * (0.0009 + u * 0.0002) * skisMod : 0;
+      const speedGap = Math.max(0, 2.54 + u * 0.12 - body.velocity.x);
       if (speedGap > 0) {
-        const f = (0.00048 * (0.32 + speedGap * 0.45) * grip + uphillComp * grip) * body.mass;
+        const f = (0.00046 * (0.32 + speedGap * 0.45) * grip + uphillComp * grip) * body.mass;
         Matter.Body.applyForce(body, body.position, {
           x: tangentX * f,
           y: tangentY * f * 0.8,
@@ -1948,9 +1989,9 @@ export class RaceSimulation {
         Math.min(0.32, Math.atan2(Math.sin(body.angle), Math.cos(body.angle))),
       );
       const thrustAngle = clampedAngle - 0.03;
-      // BLAST (u=0): trimmed ~9% from 0.00198 -> 0.00180; BURN (u=1): brisk punchy 0.00160
-      let thrustMag = (0.0018 - u * 0.0002) * body.mass;
-      let capVx = 6.0 - u * 0.82; // 6.0 (BLAST) .. 5.18 (BURN)
+      // Lightly tuned Rocket thrust: BLAST (0.00156) .. BURN (0.00139)
+      let thrustMag = (0.00156 - u * 0.00017) * body.mass;
+      let capVx = 5.4 - u * 0.7; // 5.40 (BLAST) .. 4.70 (BURN)
       if (isWet) {
         thrustMag *= 0.48;
         capVx *= 0.82;
@@ -1971,16 +2012,16 @@ export class RaceSimulation {
     } else {
       pig.actionCooldown -= dtSec;
       if (pig.actionCooldown <= 0) {
-        // BLAST (u=0): 0.78s burst + 2.60s cooldown (~3.38s cycle)
-        // BURN  (u=1): 0.34s burst + 0.68s cooldown (~1.02s cycle -> ~3.3x faster firing cadence!)
-        pig.burstRemaining = 0.78 - u * 0.44;
-        const baseCd = 2.6 - u * 1.92;
+        // BLAST (u=0): 0.75s burst + 2.68s cooldown (~3.43s cycle)
+        // BURN  (u=1): 0.32s burst + 0.70s cooldown (~1.02s cycle -> ~3.3x faster firing cadence!)
+        pig.burstRemaining = 0.75 - u * 0.43;
+        const baseCd = 2.68 - u * 1.98;
         pig.actionCooldown = this.rng.range(baseCd * 0.9, baseCd * 1.1);
         pig.rocketBurstCount += 1;
 
         // Brisk ignition chug pulse for BURN (especially smooth on climbs!)
-        if (!isWet && u > 0.25 && body.velocity.x < 5.05) {
-          const chugKick = (isUphill ? 0.32 : 0.22) * u;
+        if (!isWet && u > 0.25 && body.velocity.x < 4.75) {
+          const chugKick = (isUphill ? 0.25 : 0.16) * u;
           Matter.Body.setVelocity(body, {
             x: body.velocity.x + tangentX * chugKick,
             y: body.velocity.y + Math.min(0, tangentY * chugKick * 0.6),

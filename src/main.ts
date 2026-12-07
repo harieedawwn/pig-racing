@@ -19,8 +19,10 @@ import type { RaceResultEntry } from './race/RaceSimulation';
 import { generateTrack, type TrackData } from './race/TrackGenerator';
 import { RaceScene } from './scene/RaceScene';
 import { TitleScene } from './scene/TitleScene';
+import { backNavigation, type NavScreenId } from './ui/backNavigation';
 import { BuildBarnUI } from './ui/BuildBarnUI';
 import { CurtainUI } from './ui/CurtainUI';
+import { fullscreenController } from './ui/fullscreen';
 import { RaceHUD } from './ui/RaceHUD';
 import { RosterUI } from './ui/RosterUI';
 import { SignpostUI, type PlayerCount } from './ui/SignpostUI';
@@ -37,6 +39,9 @@ class SwineSpeedwayApp {
   private titleScene: TitleScene | null = null;
   private raceScene: RaceScene | null = null;
   private activeUI: ActiveUI | null = null;
+  private signpostRef: SignpostUI | null = null;
+  private raceHudRef: RaceHUD | null = null;
+  private currentScreen: NavScreenId = 'TITLE';
 
   private prefs: PersistedPrefs;
   private playerCount: PlayerCount = 2;
@@ -62,12 +67,15 @@ class SwineSpeedwayApp {
   }
 
   public async start(): Promise<void> {
-    await this.showTitle();
+    backNavigation.init(() => this.handleHardwareBack());
+    await this.showTitle(false);
   }
 
   private clearUI(): void {
     this.activeUI?.destroy();
     this.activeUI = null;
+    this.signpostRef = null;
+    this.raceHudRef = null;
     this.uiRoot.innerHTML = '';
   }
 
@@ -88,6 +96,78 @@ class SwineSpeedwayApp {
     const scene = new TitleScene(this.stageHost);
     this.titleScene = scene;
     await scene.init();
+  }
+
+  private handleHardwareBack(): boolean {
+    // 1) SETTINGS modal open on TITLE -> close modal back to TITLE
+    if (this.currentScreen === 'TITLE' && this.signpostRef?.isSettingsOpen()) {
+      this.signpostRef.closeSettings();
+      backNavigation.setScreen('TITLE');
+      return true;
+    }
+
+    // 2) ROSTER -> TITLE
+    if (this.currentScreen === 'ROSTER') {
+      foleyAudio.playCardSlide();
+      void this.showTitle(false);
+      return true;
+    }
+
+    // 3) TRACK_SCOUT -> ROSTER (Heat 1) or TITLE (later heats)
+    if (this.currentScreen === 'TRACK_SCOUT') {
+      foleyAudio.playCardSlide();
+      if (this.heatIndex === 1) {
+        this.showRoster(false);
+      } else {
+        void this.showTitle(false);
+      }
+      return true;
+    }
+
+    // 4) CURTAIN / BUILD_BARN -> TRACK_SCOUT (never leaks hidden builds)
+    if (this.currentScreen === 'CURTAIN' || this.currentScreen === 'BUILD_BARN') {
+      foleyAudio.playCardSlide();
+      this.buildingHumanCursor = 0;
+      void this.showTrackScout(false);
+      return true;
+    }
+
+    // 5) RACE / HEAT_RESULTS / CUP_PODIUM
+    if (
+      this.currentScreen === 'RACE' ||
+      this.currentScreen === 'HEAT_RESULTS' ||
+      this.currentScreen === 'CUP_PODIUM'
+    ) {
+      if (this.raceHudRef) {
+        if (this.raceHudRef.isShowingResults()) {
+          foleyAudio.playBoardThud();
+          void this.showTitle(false);
+          return true;
+        }
+        // First Back arms inline SURE? confirmation & keeps user in race; second Back exits to TITLE
+        const stayedInRace = this.raceHudRef.triggerBackExit();
+        if (stayedInRace) {
+          backNavigation.stayOnCurrentScreen();
+        }
+        return true;
+      }
+      void this.showTitle(false);
+      return true;
+    }
+
+    // 6) TITLE -> First Back shows subtle BACK AGAIN toast (2s guard); second Back allows exit
+    if (this.currentScreen === 'TITLE') {
+      if (backNavigation.isTitleBackArmed()) {
+        backNavigation.clearTitleBackGuard();
+        return false;
+      }
+      foleyAudio.playPegClick();
+      backNavigation.armTitleBackGuard(2000);
+      this.signpostRef?.showBackExitToast();
+      return true;
+    }
+
+    return true;
   }
 
   private pickNextSeed(): number {
@@ -133,12 +213,18 @@ class SwineSpeedwayApp {
   // -------------------------------------------------------------------------
   // 1) TITLE SCREEN
   // -------------------------------------------------------------------------
-  private async showTitle(): Promise<void> {
+  private async showTitle(pushHistory = false): Promise<void> {
     this.transitionSeq++;
+    this.currentScreen = 'TITLE';
+    if (pushHistory) {
+      backNavigation.pushScreen('TITLE');
+    } else {
+      backNavigation.setScreen('TITLE');
+    }
     this.clearUI();
     await this.ensureTitleBackdrop();
 
-    this.activeUI = new SignpostUI(
+    const signpost = new SignpostUI(
       this.uiRoot,
       {
         onPlay: (count) => {
@@ -147,7 +233,7 @@ class SwineSpeedwayApp {
           const seed = this.pickNextSeed();
           this.roster = createCupRoster(this.playerCount, this.prefs, seed);
           this.prepareHeatTrack(seed);
-          this.showRoster();
+          this.showRoster(true);
         },
         onUpdateSettings: (next: GameSettings) => {
           this.prefs = { ...this.prefs, settings: { ...next } };
@@ -157,16 +243,31 @@ class SwineSpeedwayApp {
           this.prefs = resetPrefs();
           return this.prefs.settings;
         },
+        onSettingsOpenChange: (open: boolean) => {
+          if (open) {
+            backNavigation.pushScreen('SETTINGS');
+          } else {
+            backNavigation.setScreen('TITLE');
+          }
+        },
       },
       this.playerCount,
       this.prefs.settings,
     );
+    this.signpostRef = signpost;
+    this.activeUI = signpost;
   }
 
   // -------------------------------------------------------------------------
   // 2) ROSTER SETUP
   // -------------------------------------------------------------------------
-  private showRoster(): void {
+  private showRoster(pushHistory = true): void {
+    this.currentScreen = 'ROSTER';
+    if (pushHistory) {
+      backNavigation.pushScreen('ROSTER');
+    } else {
+      backNavigation.setScreen('ROSTER');
+    }
     this.clearUI();
     this.activeUI = new RosterUI(this.uiRoot, this.roster, {
       onRenameHuman: (slotIndex, name) => {
@@ -178,10 +279,10 @@ class SwineSpeedwayApp {
         }
       },
       onBack: () => {
-        void this.showTitle();
+        void this.showTitle(false);
       },
       onNext: () => {
-        void this.showTrackScout();
+        void this.showTrackScout(true);
       },
     });
   }
@@ -189,7 +290,13 @@ class SwineSpeedwayApp {
   // -------------------------------------------------------------------------
   // 3) TRACK SCOUT (Shared Screen before passing device)
   // -------------------------------------------------------------------------
-  private async showTrackScout(): Promise<void> {
+  private async showTrackScout(pushHistory = true): Promise<void> {
+    this.currentScreen = 'TRACK_SCOUT';
+    if (pushHistory) {
+      backNavigation.pushScreen('TRACK_SCOUT');
+    } else {
+      backNavigation.setScreen('TRACK_SCOUT');
+    }
     this.clearUI();
     await this.ensureTitleBackdrop();
     if (!this.currentTrack) {
@@ -205,9 +312,9 @@ class SwineSpeedwayApp {
       {
         onBack: () => {
           if (this.heatIndex === 1) {
-            this.showRoster();
+            this.showRoster(false);
           } else {
-            void this.showTitle();
+            void this.showTitle(false);
           }
         },
         onBuild: () => {
@@ -237,6 +344,8 @@ class SwineSpeedwayApp {
   }
 
   private showCurtain(racer: CupRacerState): void {
+    this.currentScreen = 'CURTAIN';
+    backNavigation.pushScreen('CURTAIN');
     this.clearUI();
     this.activeUI = new CurtainUI(this.uiRoot, racer, {
       onOpen: () => {
@@ -246,6 +355,8 @@ class SwineSpeedwayApp {
   }
 
   private async showBuildBarn(racer: CupRacerState): Promise<void> {
+    this.currentScreen = 'BUILD_BARN';
+    backNavigation.pushScreen('BUILD_BARN');
     this.clearUI();
     await this.ensureTitleBackdrop();
     this.activeUI = new BuildBarnUI(
@@ -270,6 +381,8 @@ class SwineSpeedwayApp {
   // -------------------------------------------------------------------------
   private async startRace(seed: number): Promise<void> {
     const seq = ++this.transitionSeq;
+    this.currentScreen = 'RACE';
+    backNavigation.pushScreen('RACE');
     this.clearUI();
     this.clearTitleStage();
     this.clearRaceStage();
@@ -314,6 +427,10 @@ class SwineSpeedwayApp {
         onHeatCompleted: (results: readonly RaceResultEntry[]) => {
           if (awardedThisHeat) return;
           awardedThisHeat = true;
+          const isFinalHeat = this.heatIndex >= this.prefs.settings.heatsTotal;
+          this.currentScreen = isFinalHeat ? 'CUP_PODIUM' : 'HEAT_RESULTS';
+          backNavigation.pushScreen(this.currentScreen);
+
           for (const r of this.roster) {
             r.lastHeatPoints = 0;
           }
@@ -349,7 +466,7 @@ class SwineSpeedwayApp {
           }
           this.heatIndex += 1;
           this.prepareHeatTrack(this.pickNextSeed());
-          void this.showTrackScout();
+          void this.showTrackScout(true);
         },
         onRematch: () => {
           this.heatIndex = 1;
@@ -364,13 +481,14 @@ class SwineSpeedwayApp {
             r.stats = createEmptyStats();
           }
           this.prepareHeatTrack(this.pickNextSeed());
-          void this.showTrackScout();
+          void this.showTrackScout(true);
         },
         onReturnMenu: () => {
-          void this.showTitle();
+          void this.showTitle(false);
         },
       },
     );
+    this.raceHudRef = hud;
     this.activeUI = hud;
 
     const scene = new RaceScene(this.stageHost, {
@@ -409,6 +527,8 @@ async function bootstrap(): Promise<void> {
   };
   window.addEventListener('pointerdown', unlockOnce, { passive: true });
   window.addEventListener('keydown', unlockOnce, { passive: true });
+
+  fullscreenController.init();
 
   const app = new SwineSpeedwayApp(stageHost, uiRoot);
   await app.start();

@@ -294,24 +294,42 @@ export class RaceHUD {
     });
 
     this.menuBtn?.addEventListener('click', () => {
-      if (this.resultsRendered) {
-        foleyAudio.playBoardThud();
-        this.callbacks.onReturnMenu();
-        return;
-      }
-      if (!this.menuConfirming) {
-        this.menuConfirming = true;
-        foleyAudio.playWoodKnock(2);
-        this.syncMenuButton();
-        this.menuConfirmTimer = window.setTimeout(() => {
-          this.clearMenuConfirm();
-        }, 3000);
-        return;
-      }
-      this.clearMenuConfirm();
+      this.handleExitRequest();
+    });
+  }
+
+  public isShowingResults(): boolean {
+    return this.resultsRendered;
+  }
+
+  /**
+   * Handles hardware Back button or Exit button press during a race.
+   * Returns true if an inline SURE? confirmation was armed (stay in race),
+   * or false if exit was confirmed and onReturnMenu() was invoked.
+   */
+  public triggerBackExit(): boolean {
+    return this.handleExitRequest();
+  }
+
+  private handleExitRequest(): boolean {
+    if (this.resultsRendered) {
       foleyAudio.playBoardThud();
       this.callbacks.onReturnMenu();
-    });
+      return false;
+    }
+    if (!this.menuConfirming) {
+      this.menuConfirming = true;
+      foleyAudio.playWoodKnock(2);
+      this.syncMenuButton();
+      this.menuConfirmTimer = window.setTimeout(() => {
+        this.clearMenuConfirm();
+      }, 3000);
+      return true;
+    }
+    this.clearMenuConfirm();
+    foleyAudio.playBoardThud();
+    this.callbacks.onReturnMenu();
+    return false;
   }
 
   private syncSpeedButton(mult: 1 | 2): void {

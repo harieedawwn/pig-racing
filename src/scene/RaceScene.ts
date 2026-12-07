@@ -57,6 +57,7 @@ interface PigVisual {
   readonly rocketFlame: Sprite | null;
   readonly pip: Sprite;
   readonly textures: RacerTexturePack;
+  readonly laneYOffset: number;
   animClock: number;
   frameIdx: number;
   prevFrameIdx: number;
@@ -289,6 +290,12 @@ export class RaceScene {
       this.sim.track.sampleStep,
       this.sim.track.startX,
     );
+    // Continuous rustic wooden paddock fence extending far left of the barn so zero empty barnyard cliff appears!
+    const leftFence = new Sprite(env.startPaddockFence);
+    leftFence.anchor.set(0, 1);
+    leftFence.position.set(-420, Math.round(startGroundY) + 2);
+    propLayer.addChild(leftFence);
+
     const startBarn = new Sprite(env.startBarn);
     startBarn.anchor.set(0.5, 1);
     startBarn.position.set(112, Math.round(startGroundY) + 2);
@@ -405,10 +412,19 @@ export class RaceScene {
     }
 
     const pigLayer = new Container();
+    pigLayer.sortableChildren = true;
     this.pigVisuals = [];
     this.pipTextures = [];
 
+    const laneOffsetsByCount: Record<number, readonly number[]> = {
+      2: [-3, 3],
+      3: [-4, 0, 4],
+      4: [-5, -2, 2, 5],
+    };
+    const laneOffsets = laneOffsetsByCount[this.sim.pigs.length] ?? [-5, -2, 2, 5];
+
     for (const pig of this.sim.pigs) {
+      const laneYOffset = laneOffsets[pig.index] ?? 0;
       const texPack = createRacerTexturePack(
         pig.loadout,
         pig.accentHex,
@@ -416,6 +432,7 @@ export class RaceScene {
         pig.accentDarkHex,
       );
       const container = new Container();
+      container.zIndex = pig.index * 2;
       const sprite = new Sprite(texPack.trotFrames[0]!);
       sprite.anchor.set(0.5, 0.58);
 
@@ -434,7 +451,8 @@ export class RaceScene {
       this.pipTextures.push(pipTex);
       const pip = new Sprite(pipTex);
       pip.anchor.set(0.5, 1);
-      pip.position.set(pig.body.position.x, pig.body.position.y - 20);
+      pip.zIndex = pig.index * 2 + 1;
+      pip.position.set(pig.body.position.x, pig.body.position.y + laneYOffset - 20);
 
       pigLayer.addChild(container, pip);
       this.pigVisuals.push({
@@ -443,6 +461,7 @@ export class RaceScene {
         rocketFlame,
         pip,
         textures: texPack,
+        laneYOffset,
         animClock: pig.index * 1.5,
         frameIdx: 0,
         prevFrameIdx: -1,
@@ -632,14 +651,14 @@ export class RaceScene {
         const pig = this.sim.pigs[i]!;
         const vis = this.pigVisuals[i]!;
 
-        vis.container.position.set(pig.body.position.x, pig.body.position.y);
+        vis.container.position.set(pig.body.position.x, pig.body.position.y + vis.laneYOffset);
         vis.container.rotation = pig.body.angle;
 
         const pipLift =
           pig.gliderOpen || (pig.loadout.itemId === 'balloon' && pig.balloonActive) ? 28 : 21;
         vis.pip.position.set(
           Math.round(pig.body.position.x),
-          Math.round(pig.body.position.y - pipLift),
+          Math.round(pig.body.position.y + vis.laneYOffset - pipLift),
         );
 
         const speed = Math.abs(pig.body.velocity.x);
@@ -1178,6 +1197,7 @@ export class RaceScene {
       this.envArt.nearHills.destroy(true);
       this.envArt.clouds.forEach((t) => t.destroy(true));
       this.envArt.startBarn.destroy(true);
+      this.envArt.startPaddockFence.destroy(true);
       this.envArt.startGate.destroy(true);
       this.envArt.semaphoreTextures.forEach((t) => t.destroy(true));
       this.envArt.finishArch.destroy(true);
