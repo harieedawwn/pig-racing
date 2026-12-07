@@ -18,15 +18,22 @@ export class FixedPhysicsWorld {
     });
   }
 
-  public advance(frameDeltaMs: number, onFixedStep?: (dtMs: number) => void): number {
+  public advance(
+    frameDeltaMs: number,
+    onBeforeStep?: (dtMs: number) => void,
+    onAfterStep?: (dtMs: number) => void,
+  ): number {
     const clampedDelta = Math.min(Math.max(frameDeltaMs, 0), MAX_FRAME_DELTA_MS);
     this.accumulatorMs += clampedDelta;
 
     let steps = 0;
     while (this.accumulatorMs >= FIXED_DT_MS) {
+      if (onBeforeStep) {
+        onBeforeStep(FIXED_DT_MS);
+      }
       Matter.Engine.update(this.engine, FIXED_DT_MS);
-      if (onFixedStep) {
-        onFixedStep(FIXED_DT_MS);
+      if (onAfterStep) {
+        onAfterStep(FIXED_DT_MS);
       }
       this.accumulatorMs -= FIXED_DT_MS;
       steps++;

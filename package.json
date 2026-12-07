@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "generate-icons": "node scripts/generate-icons.mjs"
+    "generate-icons": "node scripts/generate-icons.mjs",
+    "verify:physics": "node scripts/verify-physics.mjs"
   },
   "dependencies": {
     "matter-js": "^0.20.0",

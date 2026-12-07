@@ -203,12 +203,23 @@ class FoleyAudioEngine {
     osc.stop(now + 0.065);
   }
 
+  private lastPlayedMs = new Map<string, number>();
+
+  private canPlay(key: string, cooldownMs: number): boolean {
+    const now = performance.now();
+    const prev = this.lastPlayedMs.get(key) ?? -1e9;
+    if (now - prev < cooldownMs) return false;
+    this.lastPlayedMs.set(key, now);
+    return true;
+  }
+
   /**
-   * Soft damped mud squelch foley (ready for track interactions & Milestone 2).
+   * Soft damped mud squelch foley.
    */
-  public playMudSquelch(): void {
+  public playMudSquelch(intensity = 0.8): void {
     this.unlock();
     if (this.muted || !this.ctx || !this.masterLowPass || !this.noiseBuffer) return;
+    if (!this.canPlay('mud', 160)) return;
 
     const now = this.ctx.currentTime;
     const noise = this.ctx.createBufferSource();
@@ -216,20 +227,231 @@ class FoleyAudioEngine {
 
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(280, now);
-    bp.frequency.exponentialRampToValueAtTime(125, now + 0.12);
-    bp.Q.value = 3.2;
+    bp.frequency.setValueAtTime(270, now);
+    bp.frequency.exponentialRampToValueAtTime(120, now + 0.12);
+    bp.Q.value = 3.0;
 
     const gain = this.ctx.createGain();
+    const peak = Math.max(0.12, Math.min(0.36, 0.28 * intensity));
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.32, now + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
 
     noise.connect(bp);
     bp.connect(gain);
     gain.connect(this.masterLowPass);
     noise.start(now);
-    noise.stop(now + 0.16);
+    noise.stop(now + 0.15);
+  }
+
+  /**
+   * 3-beat wooden knock countdown + timber gate lift clack (all strictly < 520Hz).
+   */
+  public playCountdownKnock(beat: 1 | 2 | 3 | 4): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass || !this.noiseBuffer) return;
+
+    const now = this.ctx.currentTime;
+    const freqs = [160, 184, 210, 265];
+    const base = freqs[beat - 1] ?? 180;
+
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(base * 1.12, now);
+    osc.frequency.exponentialRampToValueAtTime(base * 0.76, now + (beat === 4 ? 0.16 : 0.09));
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(beat === 4 ? 0.5 : 0.38, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (beat === 4 ? 0.18 : 0.11));
+
+    osc.connect(gain);
+    gain.connect(this.masterLowPass);
+    osc.start(now);
+    osc.stop(now + 0.2);
+
+    if (beat === 4) {
+      // Heavy sliding wooden gate timber rumble
+      const slide = this.ctx.createBufferSource();
+      slide.buffer = this.noiseBuffer;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(340, now);
+      lp.frequency.exponentialRampToValueAtTime(160, now + 0.22);
+      const sg = this.ctx.createGain();
+      sg.gain.setValueAtTime(0.001, now);
+      sg.gain.linearRampToValueAtTime(0.32, now + 0.02);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      slide.connect(lp);
+      lp.connect(sg);
+      sg.connect(this.masterLowPass);
+      slide.start(now);
+      slide.stop(now + 0.26);
+    }
+  }
+
+  /**
+   * Wooden plank clack when landing on or launching off a timber jump ramp.
+   */
+  public playWoodRampClack(intensity = 0.7): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass || !this.noiseBuffer) return;
+    if (!this.canPlay('ramp', 140)) return;
+
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(118, now + 0.075);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.34 * Math.max(0.4, intensity), now + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+
+    osc.connect(g);
+    g.connect(this.masterLowPass);
+    osc.start(now);
+    osc.stop(now + 0.095);
+  }
+
+  /**
+   * Muffled dry straw thump when scattering a hay bale.
+   */
+  public playHayThump(intensity = 0.7): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass || !this.noiseBuffer) return;
+    if (!this.canPlay('hay', 130)) return;
+
+    const now = this.ctx.currentTime;
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(320, now);
+    lp.frequency.exponentialRampToValueAtTime(140, now + 0.09);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.36 * Math.max(0.4, intensity), now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
+    noise.connect(lp);
+    lp.connect(g);
+    g.connect(this.masterLowPass);
+    noise.start(now);
+    noise.stop(now + 0.12);
+  }
+
+  /**
+   * Soft muffled low-end thud for pig-to-pig bumps and hard landings.
+   */
+  public playPigBump(intensity = 0.7): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass) return;
+    if (!this.canPlay('bump', 120)) return;
+
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(132, now);
+    osc.frequency.exponentialRampToValueAtTime(62, now + 0.09);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.34 * Math.max(0.35, intensity), now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+
+    osc.connect(g);
+    g.connect(this.masterLowPass);
+    osc.start(now);
+    osc.stop(now + 0.11);
+  }
+
+  /**
+   * Warm low-pass embers whoosh for Rocket Burst pig ignition.
+   */
+  public playRocketPuff(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass || !this.noiseBuffer) return;
+    if (!this.canPlay('rocket', 450)) return;
+
+    const now = this.ctx.currentTime;
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(220, now);
+    bp.frequency.linearRampToValueAtTime(380, now + 0.12);
+    bp.frequency.exponentialRampToValueAtTime(160, now + 0.34);
+    bp.Q.value = 1.4;
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.32, now + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+    noise.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterLowPass);
+    noise.start(now);
+    noise.stop(now + 0.38);
+  }
+
+  /**
+   * Soft low-frequency damped coil/wood spring hop sound (< 300Hz).
+   */
+  public playSpringBoing(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass) return;
+    if (!this.canPlay('spring', 260)) return;
+
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(115, now);
+    osc.frequency.exponentialRampToValueAtTime(225, now + 0.085);
+    osc.frequency.exponentialRampToValueAtTime(155, now + 0.15);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.22, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+    osc.connect(g);
+    g.connect(this.masterLowPass);
+    osc.start(now);
+    osc.stop(now + 0.17);
+  }
+
+  /**
+   * Warm wooden barn clapper double-knock when 1st place crosses the finish arch.
+   */
+  public playFinishBell(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass) return;
+    if (!this.canPlay('finish', 600)) return;
+
+    const now = this.ctx.currentTime;
+    for (let i = 0; i < 2; i++) {
+      const t = now + i * 0.13;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(i === 0 ? 220 : 276, t);
+      osc.frequency.exponentialRampToValueAtTime(i === 0 ? 180 : 225, t + 0.15);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.4, t + 0.007);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+
+      osc.connect(g);
+      g.connect(this.masterLowPass);
+      osc.start(t);
+      osc.stop(t + 0.2);
+    }
   }
 }
 

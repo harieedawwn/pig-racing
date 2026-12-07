@@ -22,6 +22,10 @@ const PLAYER_OPTIONS: readonly PlayerOption[] = [
   { count: 4, label: '4P', variant: 'right' },
 ];
 
+export interface SignpostUICallbacks {
+  readonly onPlay: (playerCount: PlayerCount) => void;
+}
+
 /**
  * Diegetic Wooden Signpost UI overlay for Swine Speedway.
  * - Zero emojis, zero CSS gradients, zero SaaS cards.
@@ -29,27 +33,23 @@ const PLAYER_OPTIONS: readonly PlayerOption[] = [
  */
 export class SignpostUI {
   private root: HTMLElement;
+  private callbacks: SignpostUICallbacks;
   private playerCount: PlayerCount = 2;
   private settingsOpen = false;
-  private curtainOpen = false;
 
-  constructor(root: HTMLElement) {
+  constructor(root: HTMLElement, callbacks: SignpostUICallbacks, initialPlayerCount: PlayerCount = 2) {
     this.root = root;
+    this.callbacks = callbacks;
+    this.playerCount = initialPlayerCount;
     this.render();
     window.addEventListener('keydown', this.onKeyDown);
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape') {
-      if (this.settingsOpen) {
-        foleyAudio.playPegClick();
-        this.settingsOpen = false;
-        this.render();
-      } else if (this.curtainOpen) {
-        foleyAudio.playBoardThud();
-        this.curtainOpen = false;
-        this.render();
-      }
+    if (e.key === 'Escape' && this.settingsOpen) {
+      foleyAudio.playPegClick();
+      this.settingsOpen = false;
+      this.render();
     }
   };
 
@@ -59,17 +59,10 @@ export class SignpostUI {
     this.render();
   }
 
-  private openPlayCurtain(): void {
+  private launchRace(): void {
     foleyAudio.playBoardThud();
     this.settingsOpen = false;
-    this.curtainOpen = true;
-    this.render();
-  }
-
-  private closePlayCurtain(): void {
-    foleyAudio.playBoardThud();
-    this.curtainOpen = false;
-    this.render();
+    this.callbacks.onPlay(this.playerCount);
   }
 
   private toggleSound(): void {
@@ -107,15 +100,6 @@ export class SignpostUI {
           ${renderWoodenPlankSvg(opt.label, opt.variant, selected)}
           <span class="sr-only">${opt.label}</span>
         </button>
-      `;
-    }).join('');
-
-    const pigBadgesHtml = Array.from({ length: this.playerCount }, (_, idx) => {
-      const isActive = idx === 0;
-      return `
-        <span class="pig-badge${isActive ? ' is-active' : ''}" aria-hidden="true">
-          ${renderPixelIconSvg('pig', 28)}
-        </span>
       `;
     }).join('');
 
@@ -224,42 +208,6 @@ export class SignpostUI {
       `
           : ''
       }
-
-      ${
-        this.curtainOpen
-          ? `
-        <div class="wood-overlay wood-overlay--curtain" id="play-curtain" role="dialog" aria-modal="true" aria-label="Pass Device Player 1 Ready">
-          <div class="wood-board wood-board--curtain">
-            <span class="nail nail--tl" aria-hidden="true"></span>
-            <span class="nail nail--tr" aria-hidden="true"></span>
-            <span class="nail nail--bl" aria-hidden="true"></span>
-            <span class="nail nail--br" aria-hidden="true"></span>
-
-            <div class="curtain-badges" aria-label="${this.playerCount} Players">
-              ${pigBadgesHtml}
-            </div>
-
-            <h1 class="curtain-heading">
-              ${renderPixelTextSvg('PASS DEVICE', { fill: PALETTE.bootYellowLight, scale: 2, letterSpacing: 2 })}
-              <span class="sr-only">PASS DEVICE — PLAYER 1 READY</span>
-            </h1>
-
-            <div class="curtain-subheading">
-              ${renderPixelTextSvg('PLAYER 1 READY', { fill: PALETTE.creamLight, scale: 2, letterSpacing: 2 })}
-            </div>
-
-            <div class="curtain-actions">
-              <button type="button" id="btn-curtain-back" class="wood-chip-btn wood-chip-btn--back" aria-label="Back">
-                ${renderPixelIconSvg('back', 22)}
-                ${renderPixelTextSvg('BACK', { fill: PALETTE.creamLight, scale: 2, letterSpacing: 2 })}
-                <span class="sr-only">BACK</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      `
-          : ''
-      }
     `;
 
     this.bindEvents();
@@ -268,7 +216,7 @@ export class SignpostUI {
   private bindEvents(): void {
     this.root.querySelector('#btn-sound')?.addEventListener('click', () => this.toggleSound());
     this.root.querySelector('#btn-settings')?.addEventListener('click', () => this.toggleSettings());
-    this.root.querySelector('#btn-play')?.addEventListener('click', () => this.openPlayCurtain());
+    this.root.querySelector('#btn-play')?.addEventListener('click', () => this.launchRace());
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-players]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -282,9 +230,7 @@ export class SignpostUI {
     this.root.querySelector('#btn-settings-close')?.addEventListener('click', () => this.toggleSettings());
     this.root.querySelector('#btn-settings-sound')?.addEventListener('click', () => this.toggleSound());
     this.root.querySelector('#btn-settings-reset')?.addEventListener('click', () => this.resetPreferences());
-    this.root.querySelector('#btn-curtain-back')?.addEventListener('click', () => this.closePlayCurtain());
 
-    // Clicking dark backdrop outside settings board closes it cleanly
     this.root.querySelector('#settings-overlay')?.addEventListener('click', (e) => {
       if (e.target === e.currentTarget) {
         this.toggleSettings();
@@ -294,5 +240,6 @@ export class SignpostUI {
 
   public destroy(): void {
     window.removeEventListener('keydown', this.onKeyDown);
+    this.root.innerHTML = '';
   }
 }
