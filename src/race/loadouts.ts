@@ -92,8 +92,8 @@ export const MOVE_SPECS: readonly MoveSpec[] = [
   {
     id: 'rocket',
     label: 'Rocket',
-    effectHint: 'Rocket: Timed jet bursts on straights',
-    tuneHint: 'BLAST: huge burst  |  BURN: steady pulses',
+    effectHint: 'Rocket: Jet bursts; creeks wet fuse',
+    tuneHint: 'BLAST: huge burst  |  BURN: rapid chugs',
     tuneLeftLabel: 'BLAST',
     tuneRightLabel: 'BURN',
     tuneLeftIcon: 'tune-blast',
@@ -132,7 +132,7 @@ export const MOVE_SPECS: readonly MoveSpec[] = [
   {
     id: 'wheel',
     label: 'Wheel',
-    effectHint: 'Wheel: Fast cart drive on hard dirt',
+    effectHint: 'Wheel: Rolls over bumps; hates mud',
     tuneHint: 'TORQUE: mud & hill pull  |  TOP: max speed',
     tuneLeftLabel: 'TORQUE',
     tuneRightLabel: 'TOP',
@@ -142,7 +142,7 @@ export const MOVE_SPECS: readonly MoveSpec[] = [
   {
     id: 'pogo',
     label: 'Pogo',
-    effectHint: 'Pogo: Rhythmic stilt vaults over hay',
+    effectHint: 'Pogo: Clean hop chains build speed',
     tuneHint: 'HIGH: clears tall bales  |  RAPID: tight hops',
     tuneLeftLabel: 'HIGH',
     tuneRightLabel: 'RAPID',
@@ -165,7 +165,7 @@ export const ITEM_SPECS: readonly ItemSpec[] = [
   {
     id: 'oil',
     label: 'Oil',
-    effectHint: 'Oil: Drops slick traps behind pig',
+    effectHint: 'Oil: Recoil squirt + slick traps',
     tuneHint: 'EARLY: front-half traps  |  LATE: finish traps',
     tuneLeftLabel: 'EARLY',
     tuneRightLabel: 'LATE',

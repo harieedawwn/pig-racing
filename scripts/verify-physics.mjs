@@ -239,6 +239,83 @@ assert.ok(antiAirSim.counterStats.overpassBonks > 0, 'Expected OVERPASS beam bon
 assert.ok(antiAirSim.counterStats.windDrags > 0, 'Expected WIND drag on aerial pig!');
 antiAirSim.destroy();
 
+// Milestone 6 Check: ROCKET BLAST (notch 1) vs ROCKET BURN (notch 5) cadence, speed & STREAM wet sputter!
+const rocketTestSeeds = [101, 202, 505, 808];
+let totalBlastBursts = 0;
+let totalBurnBursts = 0;
+let totalRocketSputters = 0;
+let blastTimeSum = 0;
+let burnTimeSum = 0;
+let burnWinsVsBlast = 0;
+
+for (const rSeed of rocketTestSeeds) {
+  const rocketRacers = [
+    { moveId: 'rocket', moveTune: 1, itemId: 'bumper', itemTune: 3 }, // BLAST
+    { moveId: 'rocket', moveTune: 5, itemId: 'bumper', itemTune: 3 }, // BURN
+    { moveId: 'pogo', moveTune: 3, itemId: 'oil', itemTune: 3 },
+    { moveId: 'wheel', moveTune: 3, itemId: 'horn', itemTune: 3 },
+  ].map((loadout, slotIndex) => ({
+    slotIndex,
+    name: `RKT${slotIndex + 1}`,
+    tag: `P${slotIndex + 1}`,
+    isHuman: true,
+    botStyle: null,
+    accentHex: SLOT_COLORS[slotIndex].hex,
+    accentLightHex: SLOT_COLORS[slotIndex].light,
+    accentDarkHex: SLOT_COLORS[slotIndex].dark,
+    loadout,
+  }));
+
+  const rSim = new RaceSimulation({
+    seed: rSeed,
+    racers: rocketRacers,
+    waitForAllFinish: true,
+  });
+
+  for (let t = 0; t < MAX_SIM_SECONDS * TICKS_PER_SECOND; t++) {
+    rSim.stepFixed();
+    for (const ev of rSim.drainEvents()) {
+      if (ev.kind === 'rocket_sputter') totalRocketSputters += 1;
+    }
+    if (rSim.phase === 'finished') break;
+  }
+  assert.equal(rSim.phase, 'finished', `Rocket head-to-head seed ${rSeed} did not finish`);
+
+  const blastPig = rSim.pigs[0];
+  const burnPig = rSim.pigs[1];
+  const blastRes = rSim.results.find((r) => r.slotIndex === 0);
+  const burnRes = rSim.results.find((r) => r.slotIndex === 1);
+  totalBlastBursts += blastPig.rocketBurstCount;
+  totalBurnBursts += burnPig.rocketBurstCount;
+  blastTimeSum += blastRes.finishTimeSec;
+  burnTimeSum += burnRes.finishTimeSec;
+  if (burnRes.finishTimeSec <= blastRes.finishTimeSec) burnWinsVsBlast += 1;
+  rSim.destroy();
+}
+
+const avgBlastTime = blastTimeSum / rocketTestSeeds.length;
+const avgBurnTime = burnTimeSum / rocketTestSeeds.length;
+const cadenceRatio = totalBurnBursts / Math.max(1, totalBlastBursts);
+console.log(
+  `\nROCKET BLAST vs BURN (${rocketTestSeeds.length} seeds): ` +
+    `BLAST avg=${avgBlastTime.toFixed(2)}s (${(totalBlastBursts / rocketTestSeeds.length).toFixed(1)} bursts/race) | ` +
+    `BURN avg=${avgBurnTime.toFixed(2)}s (${(totalBurnBursts / rocketTestSeeds.length).toFixed(1)} bursts/race, ${cadenceRatio.toFixed(2)}x cadence) | ` +
+    `BURN won ${burnWinsVsBlast}/${rocketTestSeeds.length} | STREAM wet sputters=${totalRocketSputters}`,
+);
+
+assert.ok(
+  cadenceRatio >= 2.0,
+  `Expected ROCKET BURN cadence >= 2.0x BLAST, got ${cadenceRatio.toFixed(2)}x`,
+);
+assert.ok(
+  Math.abs(avgBurnTime - avgBlastTime) <= 3.0,
+  `Expected ROCKET BURN avg time (${avgBurnTime.toFixed(2)}s) competitive with BLAST (${avgBlastTime.toFixed(2)}s)`,
+);
+assert.ok(
+  totalRocketSputters > 0,
+  'Expected STREAM water to trigger rocket_sputter wet-fuse events',
+);
+
 // Determinism check on identical seed + loadouts
 const detRacers = makeSeededRacers(SEEDS[0], 0);
 const detA = new RaceSimulation({ seed: SEEDS[0], racers: detRacers, waitForAllFinish: true });
@@ -266,6 +343,17 @@ console.log(
 console.log('Telemetry across 24 races:', totalCounters);
 console.log(`Total anti-stall struggle hops across 24 races: ${totalStruggleHops}`);
 
+const maxMoveWins = Math.max(...moveWinners.values());
+const maxItemWins = Math.max(...itemWinners.values());
+assert.ok(
+  maxMoveWins / SEEDS.length <= 0.4,
+  `Single Move dominated > 40% of 24 races (${maxMoveWins}/${SEEDS.length})`,
+);
+assert.ok(
+  maxItemWins / SEEDS.length <= 0.4,
+  `Single Item dominated > 40% of 24 races (${maxItemWins}/${SEEDS.length})`,
+);
+
 assert.equal(seenZones.size, 10, `Expected all 10 TerrainZoneKind types exercised, got ${seenZones.size}`);
 assert.ok(sgWinRate <= 0.4, `SPRING+GLIDER win rate too high: ${(sgWinRate * 100).toFixed(1)}% (> 40%)`);
 assert.ok(moveWinners.size >= 6, `Expected >= 6 distinct winning Moves, got ${moveWinners.size}`);
@@ -273,5 +361,5 @@ assert.ok(itemWinners.size >= 8, `Expected >= 8 distinct winning Items, got ${it
 assert.ok(totalCounters.overpassBonks > 0 && totalCounters.windDrags > 0 && totalCounters.streamSplashes > 0, 'Expected all 3 new terrain counters to fire');
 
 console.log(
-  '\nPASS: All 24 seeded races, 10 terrain zones, 8x12 arsenal diversity, SPRING+GLIDER meta balance, OVERPASS+WIND counter test, and determinism verified!',
+  '\nPASS: All 24 seeded races, 10 terrain zones, 8x12 arsenal balance, ROCKET BLAST vs BURN cadence + STREAM sputter, OVERPASS+WIND counter test, and determinism verified!',
 );

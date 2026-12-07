@@ -185,12 +185,12 @@ export class RosterUI {
     });
 
     this.root.querySelector('#btn-roster-back')?.addEventListener('click', () => {
-      foleyAudio.playBoardThud();
+      foleyAudio.playCardSlide();
       this.callbacks.onBack();
     });
 
     this.root.querySelector('#btn-roster-next')?.addEventListener('click', () => {
-      foleyAudio.playBoardThud();
+      foleyAudio.playCardSlide();
       this.callbacks.onNext();
     });
   }

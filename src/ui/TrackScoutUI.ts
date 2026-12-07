@@ -265,7 +265,7 @@ export class TrackScoutUI {
     }
 
     this.root.querySelector('#btn-scout-back')?.addEventListener('click', () => {
-      foleyAudio.playBoardThud();
+      foleyAudio.playCardSlide();
       this.callbacks.onBack();
     });
     this.root.querySelector('#btn-scout-build')?.addEventListener('click', () => {

@@ -420,7 +420,7 @@ export class RaceScene {
       sprite.anchor.set(0.5, 0.58);
 
       let rocketFlame: Sprite | null = null;
-      if (pig.loadout.moveId === 'rocket' || pig.loadout.itemId === 'chili') {
+      if (pig.loadout.moveId === 'rocket') {
         rocketFlame = new Sprite(fx.rocketFlameFrames[0]!);
         rocketFlame.anchor.set(1, 0.5);
         rocketFlame.position.set(-10, -4);
@@ -646,8 +646,8 @@ export class RaceScene {
         const vy = pig.body.velocity.y;
         const inMudOrWater = pig.surface === 'mud' || pig.surface === 'stream';
 
-        // Speed-scaled high-FPS cadence: ~14 FPS steady trot, ~18 FPS full sprint/gallop
-        const animFps =
+        // Speed-scaled high-FPS cadence: ~14 FPS steady trot, ~18 FPS full sprint/gallop (+28% when CHILI red-hot!)
+        const baseAnimFps =
           this.sim.phase === 'countdown'
             ? 5.5
             : pig.finished
@@ -655,6 +655,7 @@ export class RaceScene {
               : inMudOrWater
                 ? Math.max(9.5, Math.min(14.5, 9.5 + speed * 1.4))
                 : Math.max(12.5, Math.min(18.5, 11.5 + speed * 1.85));
+        const animFps = pig.chiliActive && !pig.finished ? baseAnimFps * 1.28 : baseAnimFps;
 
         vis.animClock += dtSec * animFps;
         vis.prevFrameIdx = vis.frameIdx;
@@ -666,7 +667,7 @@ export class RaceScene {
         }
         vis.wasGliderOpen = pig.gliderOpen;
 
-        // Velocity-synced hoof footsteps on diagonal contact beats (frames 0 & 4) for focused pig
+        // Velocity-synced hoof footsteps or wooden WHEEL spoke rattle on contact beats (frames 0 & 4)
         if (
           i === audioPigIdx &&
           this.sim.phase === 'racing' &&
@@ -677,7 +678,12 @@ export class RaceScene {
           vis.frameIdx !== vis.prevFrameIdx &&
           (vis.frameIdx === 0 || vis.frameIdx === 4)
         ) {
-          foleyAudio.playHoofStep(pig.surface, Math.min(1, speed / 4.2));
+          const speedNorm = Math.min(1, speed / 4.2);
+          if (pig.loadout.moveId === 'wheel' && pig.surface !== 'mud' && pig.surface !== 'stream') {
+            foleyAudio.playWheelRattle(speedNorm);
+          } else {
+            foleyAudio.playHoofStep(pig.surface, speedNorm);
+          }
         }
 
         const isDazed =
@@ -685,6 +691,7 @@ export class RaceScene {
           Math.abs(pig.body.angularVelocity) > 0.14 ||
           Math.abs(pig.body.angle) > 1.15;
         const isPoppedBalloon = pig.loadout.itemId === 'balloon' && !pig.balloonActive;
+        const isChiliHot = pig.chiliActive && vis.textures.chiliGallopFrames.length > 0;
         const isFastSprint = speed > 3.05 || pig.burstRemaining > 0 || pig.chiliActive;
         const isRollingBall =
           pig.loadout.moveId === 'roll' &&
@@ -701,50 +708,66 @@ export class RaceScene {
         } else if (pig.coilSnap > 0.22 && vis.textures.coilSnapFrames.length > 0) {
           vis.sprite.texture = vis.textures.coilSnapFrames[vis.frameIdx % vis.textures.coilSnapFrames.length]!;
         } else if (pig.burrowing && vis.textures.burrowFrames.length > 0) {
-          vis.sprite.texture = vis.textures.burrowFrames[vis.frameIdx % vis.textures.burrowFrames.length]!;
+          const pool =
+            isChiliHot && vis.textures.chiliBurrowFrames.length > 0
+              ? vis.textures.chiliBurrowFrames
+              : vis.textures.burrowFrames;
+          vis.sprite.texture = pool[vis.frameIdx % pool.length]!;
         } else if (isDazed) {
           vis.sprite.texture = vis.textures.dazeFrames[vis.frameIdx % vis.textures.dazeFrames.length]!;
         } else if (isRollingBall) {
-          vis.sprite.texture = vis.textures.rollTuckFrames[vis.frameIdx % vis.textures.rollTuckFrames.length]!;
+          const pool =
+            isChiliHot && vis.textures.chiliRollTuckFrames.length > 0
+              ? vis.textures.chiliRollTuckFrames
+              : vis.textures.rollTuckFrames;
+          vis.sprite.texture = pool[vis.frameIdx % pool.length]!;
         } else if (!pig.grounded || pig.hopStretch > 0.22) {
           if (vy < -0.45 || pig.hopStretch > 0.25) {
-            vis.sprite.texture = vis.textures.airRiseFrames[vis.frameIdx % vis.textures.airRiseFrames.length]!;
+            const pool = isChiliHot ? vis.textures.chiliAirRiseFrames : vis.textures.airRiseFrames;
+            vis.sprite.texture = pool[vis.frameIdx % pool.length]!;
           } else {
-            vis.sprite.texture = vis.textures.airFallFrames[vis.frameIdx % vis.textures.airFallFrames.length]!;
+            const pool = isChiliHot ? vis.textures.chiliAirFallFrames : vis.textures.airFallFrames;
+            vis.sprite.texture = pool[vis.frameIdx % pool.length]!;
           }
-        } else if (isSlideBrace) {
+        } else if (isSlideBrace && !isChiliHot) {
           vis.sprite.texture = vis.textures.slideFrame;
         } else if (inMudOrWater) {
-          vis.sprite.texture = vis.textures.mudFrames[vis.frameIdx % vis.textures.mudFrames.length]!;
+          const pool = isChiliHot ? vis.textures.chiliMudFrames : vis.textures.mudFrames;
+          vis.sprite.texture = pool[vis.frameIdx % pool.length]!;
         } else if (isPoppedBalloon) {
           const pool = isFastSprint ? vis.textures.poppedGallopFrames : vis.textures.poppedTrotFrames;
           vis.sprite.texture = pool[vis.frameIdx % pool.length]!;
         } else if (isFastSprint) {
-          vis.sprite.texture = vis.textures.gallopFrames[vis.frameIdx]!;
+          const pool = isChiliHot ? vis.textures.chiliGallopFrames : vis.textures.gallopFrames;
+          vis.sprite.texture = pool[vis.frameIdx % pool.length]!;
         } else {
-          vis.sprite.texture = vis.textures.trotFrames[vis.frameIdx]!;
+          const pool = isChiliHot ? vis.textures.chiliTrotFrames : vis.textures.trotFrames;
+          vis.sprite.texture = pool[vis.frameIdx % pool.length]!;
         }
 
         if (vis.rocketFlame) {
           const boosting =
-            (pig.burstRemaining > 0 || pig.chiliActive) &&
+            pig.burstRemaining > 0 &&
+            pig.rocketWetTimer <= 0 &&
             this.sim.phase === 'racing' &&
             !pig.finished;
           vis.rocketFlame.visible = boosting;
           if (boosting) {
             const flameIdx =
-              Math.floor(this.worldClock * 20) % this.fxArt.rocketFlameFrames.length;
+              Math.floor(this.worldClock * 22) % this.fxArt.rocketFlameFrames.length;
             vis.rocketFlame.texture = this.fxArt.rocketFlameFrames[flameIdx]!;
+            const isBurn = pig.loadout.moveTune >= 4;
+            vis.rocketFlame.scale.set(isBurn ? 0.85 : 1.08, isBurn ? 0.85 : 1.05);
             vis.smokeTimer -= dtSec;
             if (vis.smokeTimer <= 0) {
-              vis.smokeTimer = 0.055;
+              vis.smokeTimer = isBurn ? 0.045 : 0.055;
               const cos = Math.cos(pig.body.angle);
               const sin = Math.sin(pig.body.angle);
               const px = pig.body.position.x - cos * 14 + sin * 4;
               const py = pig.body.position.y - sin * 14 - cos * 4;
-              this.spawnParticles(px, py, pig.chiliActive ? 'chili' : 'smoke', 1, -28, -8);
-              if (Math.random() < 0.6) {
-                this.spawnParticles(px, py, 'spark', 1, -40, 0);
+              this.spawnParticles(px, py, 'smoke', 1, -28, -8);
+              if (Math.random() < 0.65) {
+                this.spawnParticles(px, py, 'spark', 1, -42, 0);
               }
             }
           }
@@ -889,14 +912,42 @@ export class RaceScene {
         this.spawnParticles(ev.x, ev.y, 'spark', 3, 0, -28);
         this.spawnParticles(ev.x, ev.y, 'dust', 3, 0, -18);
         break;
-      case 'rocket_burst':
-        foleyAudio.playRocketPuff();
-        this.spawnParticles(ev.x, ev.y, 'spark', 5, -36, -12);
-        this.spawnParticles(ev.x, ev.y, 'smoke', 3, -24, -14);
+      case 'rocket_burst': {
+        const isBurn = (ev.intensity ?? 1) < 0.6;
+        foleyAudio.playRocketPuff(isBurn);
+        this.spawnParticles(ev.x, ev.y, 'spark', isBurn ? 3 : 6, -38, -10);
+        this.spawnParticles(ev.x, ev.y, 'smoke', isBurn ? 2 : 4, -26, -14);
+        break;
+      }
+      case 'rocket_sputter':
+        foleyAudio.playRocketSputter();
+        this.spawnParticles(ev.x, ev.y, 'steam', 5, -18, -34);
+        this.spawnParticles(ev.x, ev.y, 'water', 3, -14, -22);
         break;
       case 'spring_hop':
-        foleyAudio.playSpringBoing();
+        foleyAudio.playSpringBoing(0);
         this.spawnParticles(ev.x, ev.y, 'dust', 4, -12, -16);
+        break;
+      case 'pogo_hop': {
+        const combo = ev.combo ?? 0;
+        foleyAudio.playSpringBoing(combo);
+        this.spawnParticles(ev.x, ev.y, 'dust', 4, -12, -16);
+        if (combo >= 1) {
+          // Crisp horizontal ground dust ring signaling active Pogo Rhythm Combo Chain!
+          this.spawnParticles(ev.x - 4, ev.y + 2, 'dust', 2 + Math.min(2, combo), -44, -8);
+          this.spawnParticles(ev.x + 4, ev.y + 2, 'dust', 2 + Math.min(2, combo), 44, -8);
+          if (combo >= 2) {
+            this.spawnParticles(ev.x, ev.y + 1, 'spark', 2, 0, -24);
+          }
+        }
+        break;
+      }
+      case 'flap_wing':
+        foleyAudio.playFlapWing();
+        this.spawnParticles(ev.x, ev.y, 'dust', 2, -20, 12);
+        break;
+      case 'wind_gust':
+        foleyAudio.playWindHowl();
         break;
       case 'burrow_dig':
         foleyAudio.playBurrowDig();
@@ -958,8 +1009,18 @@ export class RaceScene {
         this.spawnParticles(ev.x, ev.y, 'magnet', 3, 24, -8);
         break;
       case 'chili_ignite':
-        foleyAudio.playFlamePuff();
-        this.spawnParticles(ev.x, ev.y, 'chili', 4, -22, -28);
+        foleyAudio.playChiliSizzle();
+        // Big unmistakable white + fiery-orange snout/ear steam burst as pig flushes chili-red!
+        this.spawnParticles(ev.x + 10, ev.y - 4, 'steam', 5, 16, -42);
+        this.spawnParticles(ev.x + 2, ev.y - 10, 'steam', 4, -12, -48);
+        this.spawnParticles(ev.x + 6, ev.y - 6, 'chili', 4, -16, -34);
+        this.spawnParticles(ev.x + 8, ev.y - 4, 'spark', 3, 18, -32);
+        break;
+      case 'chili_steam':
+        // Rhythmic crisp white & orange pixel steam puffs venting from snout & ears!
+        this.spawnParticles(ev.x + 2, ev.y - 2, 'steam', 2, 16, -34);
+        this.spawnParticles(ev.x - 6, ev.y - 7, 'steam', 1, -14, -38);
+        this.spawnParticles(ev.x + 1, ev.y - 3, 'spark', 1, 14, -28);
         break;
       case 'horn_blast':
         foleyAudio.playFoghorn();
@@ -968,6 +1029,11 @@ export class RaceScene {
       case 'fan_gust':
         foleyAudio.playFanGust();
         this.spawnParticles(ev.x, ev.y, 'dust', 4, -46, -6);
+        break;
+      case 'anchor_dig':
+        foleyAudio.playAnchorDig();
+        this.spawnParticles(ev.x, ev.y, 'mud', 3, -18, -28);
+        this.spawnParticles(ev.x, ev.y, 'spark', 2, -16, -20);
         break;
       case 'anchor_snag':
         foleyAudio.playBumperClang(0.65);
@@ -1010,19 +1076,19 @@ export class RaceScene {
     const tex = this.fxArt.particles[kind];
 
     for (let i = 0; i < count; i++) {
-      if (this.particles.length >= 140) break;
+      if (this.particles.length >= 160) break;
       const sp = new Sprite(tex);
       sp.anchor.set(0.5);
       sp.position.set(x + (Math.random() - 0.5) * 6, y + (Math.random() - 0.5) * 4);
       this.particleLayer.addChild(sp);
 
-      const rising = kind === 'smoke' || kind === 'ember' || kind === 'chili';
-      const maxLife = rising ? 0.45 : kind === 'spark' || kind === 'magnet' ? 0.3 : 0.55;
+      const rising = kind === 'smoke' || kind === 'steam' || kind === 'ember' || kind === 'chili';
+      const maxLife = rising ? 0.5 : kind === 'spark' || kind === 'magnet' ? 0.32 : 0.55;
       this.particles.push({
         sprite: sp,
         vx: baseVx + (Math.random() - 0.5) * 34,
         vy: baseVy + (Math.random() - 0.5) * 28,
-        gravity: rising ? -26 : 135,
+        gravity: rising ? -30 : 135,
         life: maxLife,
         maxLife,
       });
@@ -1095,6 +1161,13 @@ export class RaceScene {
       vis.textures.rollTuckFrames.forEach((t) => t.destroy(true));
       vis.textures.poppedTrotFrames.forEach((t) => t.destroy(true));
       vis.textures.poppedGallopFrames.forEach((t) => t.destroy(true));
+      vis.textures.chiliTrotFrames.forEach((t) => t.destroy(true));
+      vis.textures.chiliGallopFrames.forEach((t) => t.destroy(true));
+      vis.textures.chiliMudFrames.forEach((t) => t.destroy(true));
+      vis.textures.chiliAirRiseFrames.forEach((t) => t.destroy(true));
+      vis.textures.chiliAirFallFrames.forEach((t) => t.destroy(true));
+      vis.textures.chiliBurrowFrames.forEach((t) => t.destroy(true));
+      vis.textures.chiliRollTuckFrames.forEach((t) => t.destroy(true));
     }
     this.pigVisuals = [];
 

@@ -1,4 +1,4 @@
-import { foleyAudio } from '../audio/foley';
+import { foleyAudio, type VolumeStep } from '../audio/foley';
 import type { GameSettings, HeatCountOption } from '../game/matchState';
 import { PALETTE } from '../palette';
 import {
@@ -24,6 +24,7 @@ const PLAYER_OPTIONS: readonly PlayerOption[] = [
 ];
 
 const HEAT_CYCLE: readonly HeatCountOption[] = [1, 3, 5];
+const VOLUME_STEPS: readonly VolumeStep[] = [1, 2, 3, 4];
 
 export interface SignpostUICallbacks {
   readonly onPlay: (playerCount: PlayerCount) => void;
@@ -34,6 +35,7 @@ export interface SignpostUICallbacks {
 /**
  * Diegetic Wooden Signpost UI overlay for Swine Speedway (Title Screen + Expanded Settings Modal).
  * - Unmistakably highlighted active 1P-4P plank
+ * - Tactile 4-step wooden VOL bar (25%-100%, persisted) right beside SOUND ON/OFF
  * - COOLDOWN: ON / OFF toggle for multi-heat cups
  * - 2-tap inline SURE? confirmation (3s) on destructive RESET
  */
@@ -92,6 +94,15 @@ export class SignpostUI {
 
   private toggleSound(): void {
     foleyAudio.toggleMute();
+    this.render();
+  }
+
+  private selectVolume(step: VolumeStep): void {
+    if (foleyAudio.isMuted()) {
+      foleyAudio.setMuted(false);
+    }
+    foleyAudio.setVolumeStep(step);
+    foleyAudio.playRatchetTick(step);
     this.render();
   }
 
@@ -154,6 +165,7 @@ export class SignpostUI {
     this.clearResetConfirm();
     this.playerCount = 2;
     foleyAudio.setMuted(false);
+    foleyAudio.setVolumeStep(4);
     this.settings = { ...this.callbacks.onResetAll() };
     foleyAudio.playBoardThud();
     this.render();
@@ -161,6 +173,7 @@ export class SignpostUI {
 
   private render(): void {
     const muted = foleyAudio.isMuted();
+    const volStep = foleyAudio.getVolumeStep();
     const { heatsTotal, fillBots, chaosMode, cooldownEnabled } = this.settings;
 
     const playerButtonsHtml = PLAYER_OPTIONS.map((opt) => {
@@ -267,6 +280,38 @@ export class SignpostUI {
                   })}
                   <span class="sr-only">${muted ? 'OFF' : 'ON'}</span>
                 </button>
+              </div>
+
+              <div class="settings-row settings-row--vol">
+                <span class="settings-label">
+                  ${renderPixelTextSvg('VOL', { fill: PALETTE.creamMid, scale: 2, letterSpacing: 1 })}
+                  <span class="sr-only">VOL ${volStep * 25}%</span>
+                </span>
+                <div class="vol-steps" role="group" aria-label="Volume">
+                  ${VOLUME_STEPS.map((step) => {
+                    const pct = step * 25;
+                    const filled = !muted && volStep >= step;
+                    const current = !muted && volStep === step;
+                    return `
+                      <button
+                        type="button"
+                        id="btn-vol-${step}"
+                        class="vol-step-btn${filled ? ' is-filled' : ''}${current ? ' is-current' : ''}"
+                        data-vol="${step}"
+                        aria-pressed="${current ? 'true' : 'false'}"
+                        aria-label="Volume ${pct}%"
+                      >
+                        <span class="vol-peg-bar vol-peg-bar--${step}" aria-hidden="true"></span>
+                        ${renderPixelTextSvg(`${pct}%`, {
+                          fill: filled ? PALETTE.creamLight : PALETTE.creamDark,
+                          scale: 1,
+                          letterSpacing: 1,
+                        })}
+                        <span class="sr-only">${pct}%</span>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
               </div>
 
               <div class="settings-row">
@@ -394,6 +439,14 @@ export class SignpostUI {
 
     this.root.querySelector('#btn-settings-close')?.addEventListener('click', () => this.toggleSettings());
     this.root.querySelector('#btn-settings-sound')?.addEventListener('click', () => this.toggleSound());
+    this.root.querySelectorAll<HTMLButtonElement>('[data-vol]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const step = Number(btn.dataset.vol) as VolumeStep;
+        if (step === 1 || step === 2 || step === 3 || step === 4) {
+          this.selectVolume(step);
+        }
+      });
+    });
     this.root.querySelector('#btn-settings-heats')?.addEventListener('click', () => this.cycleHeats());
     this.root.querySelector('#btn-settings-bots')?.addEventListener('click', () => this.toggleFillBots());
     this.root.querySelector('#btn-settings-chaos')?.addEventListener('click', () => this.toggleChaos());

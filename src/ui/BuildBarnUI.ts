@@ -550,7 +550,7 @@ export class BuildBarnUI {
         const next = btn.dataset.barnTab as BarnTab;
         if (next === this.activeTab) return;
         this.activeTab = next;
-        foleyAudio.playPegClick();
+        foleyAudio.playCardSlide();
         this.render();
       });
     });

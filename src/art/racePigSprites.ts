@@ -29,6 +29,7 @@ export interface PigRenderSpec {
   readonly coilSnapping?: boolean;
   readonly balloonActive?: boolean;
   readonly burrowing?: boolean;
+  readonly chiliHot?: boolean;
 }
 
 export interface RacerTexturePack {
@@ -45,6 +46,13 @@ export interface RacerTexturePack {
   readonly rollTuckFrames: Texture[];
   readonly poppedTrotFrames: Texture[];
   readonly poppedGallopFrames: Texture[];
+  readonly chiliTrotFrames: Texture[];
+  readonly chiliGallopFrames: Texture[];
+  readonly chiliMudFrames: Texture[];
+  readonly chiliAirRiseFrames: Texture[];
+  readonly chiliAirFallFrames: Texture[];
+  readonly chiliBurrowFrames: Texture[];
+  readonly chiliRollTuckFrames: Texture[];
 }
 
 export interface RaceVisualAssets {
@@ -58,6 +66,7 @@ export interface RaceVisualAssets {
     readonly dust: Texture;
     readonly spark: Texture;
     readonly smoke: Texture;
+    readonly steam: Texture;
     readonly straw: Texture;
     readonly oil: Texture;
     readonly ember: Texture;
@@ -156,6 +165,13 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
   const coilSnapping = spec.coilSnapping ?? false;
   const balloonActive = spec.balloonActive ?? spec.itemId === 'balloon';
   const burrowing = spec.burrowing ?? spec.pose === 'burrow';
+  const chiliHot = spec.chiliHot ?? false;
+
+  // Dynamic skin palette: normal cute pig pink vs flushed chili-red when CHILI overheats!
+  const skinHighlight = chiliHot ? '#F28672' : PALETTE.pigHighlight;
+  const skinMain = chiliHot ? '#E05646' : PALETTE.pigPink;
+  const skinShadow = chiliHot ? '#B5332A' : PALETTE.pigShadow;
+  const skinDeep = chiliHot ? '#821D1A' : PALETTE.pigDeep;
 
   // Resolve active animation pose
   const pose: PigAnimPose =
@@ -351,11 +367,11 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
         }
       }
     } else if (spec.moveId === 'burrow') {
-      buf.fillRect(lx, legY, 3, 4, back ? PALETTE.pigDeep : PALETTE.pigShadow);
+      buf.fillRect(lx, legY, 3, 4, back ? skinDeep : skinShadow);
       buf.fillRect(lx, legY + 3, 4, 2, PALETTE.ironLight);
       buf.set(lx + 3, legY + 4, PALETTE.creamLight);
     } else {
-      buf.fillRect(lx, legY, 3, 4, back ? PALETTE.pigDeep : PALETTE.pigShadow);
+      buf.fillRect(lx, legY, 3, 4, back ? skinDeep : skinShadow);
       buf.fillRect(lx, legY + 3, 3, 2, PALETTE.woodDeep);
     }
   };
@@ -378,8 +394,8 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
     }
     buf.fillRect(px, py + poleH, 3, 2, PALETTE.ironDark);
     // Cute tucked hooves perched neatly on the pogo footrests!
-    buf.fillRect(px - 2, py, 3, 3, PALETTE.pigShadow);
-    buf.fillRect(px + 2, py, 3, 3, PALETTE.pigShadow);
+    buf.fillRect(px - 2, py, 3, 3, skinShadow);
+    buf.fillRect(px + 2, py, 3, 3, skinShadow);
   } else {
     drawLeg(ox + 9 + fhDx, oy + 21 + fhDy, true);   // Far-Hind (Hind-Right)
     drawLeg(ox + 18 + ffDx, oy + 21 + ffDy, true);  // Far-Front (Front-Right)
@@ -436,14 +452,14 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
   }
 
   // ---------------------------------------------------------------------------
-  // 4) CURLY PINK PIG TAIL (always visible on the rear-left!)
+  // 4) CURLY PIG TAIL (always visible on the rear-left!)
   // ---------------------------------------------------------------------------
   const tailX = ox + (isRollTuck ? 6 : 5);
   const tailY = oy + 16 + bob + tailDy;
-  buf.set(tailX, tailY, PALETTE.pigShadow);
-  buf.set(tailX - 1, tailY - 1, PALETTE.pigPink);
-  buf.set(tailX, tailY - 2, PALETTE.pigHighlight);
-  buf.set(tailX + 1, tailY - 1, PALETTE.pigPink);
+  buf.set(tailX, tailY, skinShadow);
+  buf.set(tailX - 1, tailY - 1, skinMain);
+  buf.set(tailX, tailY - 2, skinHighlight);
+  buf.set(tailX + 1, tailY - 1, skinMain);
 
   // ---------------------------------------------------------------------------
   // 5) PLUMP, COZY CUTE PIG TORSO & HEAD (Protected sacred silhouette!)
@@ -453,17 +469,17 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
   const headX = ox + (isRollTuck ? 20 : 21) + headDx;
   const headY = oy + 16 + bob + headDy;
 
-  buf.fillEllipse(ox + 14, oy + 17 + bob, torsoRx, torsoRy, PALETTE.pigPink);
-  buf.fillEllipse(headX, headY, 5, 5, PALETTE.pigPink);
+  buf.fillEllipse(ox + 14, oy + 17 + bob, torsoRx, torsoRy, skinMain);
+  buf.fillEllipse(headX, headY, 5, 5, skinMain);
 
   // Warm top sunlight highlights along back & forehead
-  buf.fillEllipse(ox + 14, oy + 13 + bob, 6, 2, PALETTE.pigHighlight);
-  buf.fillEllipse(headX - 1, headY - 4, 3, 2, PALETTE.pigHighlight);
+  buf.fillEllipse(ox + 14, oy + 13 + bob, 6, 2, skinHighlight);
+  buf.fillEllipse(headX - 1, headY - 4, 3, 2, skinHighlight);
 
   // Plump belly & cheek shading
-  buf.fillEllipse(ox + 14, oy + 21 + bob, 7, 2, PALETTE.pigShadow);
-  buf.fillEllipse(headX - 1, headY + 4, 4, 2, PALETTE.pigShadow);
-  buf.fillRect(ox + 10, oy + 22 + bob, 8, 1, PALETTE.pigDeep);
+  buf.fillEllipse(ox + 14, oy + 21 + bob, 7, 2, skinShadow);
+  buf.fillEllipse(headX - 1, headY + 4, 4, 2, skinShadow);
+  buf.fillRect(ox + 10, oy + 22 + bob, 8, 1, skinDeep);
 
   // Near-side legs drawn overlapping lower belly rim for true 3D depth!
   if (spec.moveId !== 'pogo') {
@@ -472,16 +488,16 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
   }
 
   // ---------------------------------------------------------------------------
-  // 6) CUTE PINK SNOUT (ALWAYS uncovered and unmistakably pink!)
+  // 6) CUTE SNOUT (ALWAYS uncovered and unmistakably readable!)
   // ---------------------------------------------------------------------------
   const snoutX = headX + 4;
   const snoutY = headY - 1;
-  buf.fillRect(snoutX, snoutY, 4, 4, PALETTE.pigPink);
-  buf.fillRect(snoutX, snoutY, 3, 1, PALETTE.pigHighlight);
-  buf.fillRect(snoutX, snoutY + 3, 4, 1, PALETTE.pigShadow);
+  buf.fillRect(snoutX, snoutY, 4, 4, skinMain);
+  buf.fillRect(snoutX, snoutY, 3, 1, skinHighlight);
+  buf.fillRect(snoutX, snoutY + 3, 4, 1, skinShadow);
 
   // ---------------------------------------------------------------------------
-  // 7) FLOPPY PINK EARS (Front ear ALWAYS visible — never buried under helmets!)
+  // 7) FLOPPY EARS (Front ear ALWAYS visible — never buried under helmets!)
   // ---------------------------------------------------------------------------
   const backEarX = headX - 4 + earDx;
   const backEarY = headY - 6 + earDy;
@@ -490,15 +506,15 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
 
   // Back ear (drawn when not covered by small back cap)
   if (spec.moveId !== 'roll' && spec.moveId !== 'burrow') {
-    buf.fillRect(backEarX, backEarY, 3, 3, PALETTE.pigPink);
-    buf.set(backEarX + 1, backEarY + 1, PALETTE.pigDeep);
+    buf.fillRect(backEarX, backEarY, 3, 3, skinMain);
+    buf.set(backEarX + 1, backEarY + 1, skinDeep);
   }
-  // Front floppy pink ear — ALWAYS visible on ALL 8 moves!
-  buf.fillRect(frontEarX, frontEarY, 3, 3, PALETTE.pigHighlight);
-  buf.set(frontEarX + 1, frontEarY + 1, PALETTE.pigShadow);
+  // Front floppy ear — ALWAYS visible on ALL 8 moves!
+  buf.fillRect(frontEarX, frontEarY, 3, 3, skinHighlight);
+  buf.set(frontEarX + 1, frontEarY + 1, skinShadow);
 
   // ---------------------------------------------------------------------------
-  // 8) SLIM, READABLE MOVE GEAR (All 8 Moves — keeping face, ear & pink belly clear!)
+  // 8) SLIM, READABLE MOVE GEAR (All 8 Moves — keeping face, ear & belly clear!)
   // ---------------------------------------------------------------------------
   if (spec.moveId === 'trot') {
     // Cozy knotted farm bandana around neck + fluttering ribbon tail
@@ -525,7 +541,7 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
     buf.fillRect(ox + 13, oy + 14 + bob, 3, 1, PALETTE.bootYellow);
   } else if (spec.moveId === 'roll') {
     // Compact ribbed armadillo shell-cap curving along the UPPER BACK only —
-    // pink belly, pink snout, expressive eye, and front floppy ear remain 100% clear!
+    // belly, snout, expressive eye, and front floppy ear remain 100% clear!
     buf.fillEllipse(ox + 14, oy + 11 + bob, 7, 3, spec.accentHex);
     buf.fillEllipse(ox + 14, oy + 10 + bob, 5, 2, spec.accentLightHex);
     buf.fillRect(ox + 8, oy + 12 + bob, 12, 2, spec.accentDarkHex);
@@ -541,9 +557,9 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
     buf.fillRect(headX - 7, headY - 5, 8, 2, spec.accentDarkHex);
     buf.fillRect(headX + 1, headY - 7, 3, 3, PALETTE.bootYellowLight);
     buf.set(headX + 2, headY - 6, PALETTE.creamLight);
-    // Re-draw front floppy pink ear slightly overlapping helmet rim so it stays unmistakably cute!
-    buf.fillRect(frontEarX, frontEarY + 1, 3, 3, PALETTE.pigHighlight);
-    buf.set(frontEarX + 1, frontEarY + 2, PALETTE.pigShadow);
+    // Re-draw front floppy ear slightly overlapping helmet rim so it stays unmistakably cute!
+    buf.fillRect(frontEarX, frontEarY + 1, 3, 3, skinHighlight);
+    buf.set(frontEarX + 1, frontEarY + 2, skinShadow);
   } else if (spec.moveId === 'wheel') {
     // Compact spoked wooden side-cart wheel mounted LOW on rear-mid flank so torso & head stay pink!
     const wx = ox + 13;
@@ -685,8 +701,8 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
   buf.set(snoutX + 1, snoutY + 1, PALETTE.outline);
   buf.set(snoutX + 3, snoutY + 1, PALETTE.outline);
 
-  // Rosy cheek pixel
-  buf.set(headX + 1, headY + 2, PALETTE.pigShadow);
+  // Rosy cheek pixel (deep flush when chiliHot)
+  buf.set(headX + 1, headY + 2, chiliHot ? skinDeep : skinShadow);
 
   const eyeX = headX + 2;
   const eyeY = headY - 2;
@@ -713,6 +729,26 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
     // Expressive dark pig eye with warm cream specular sparkle
     buf.fillRect(eyeX, eyeY, 2, 2, PALETTE.outline);
     buf.set(eyeX, eyeY, PALETTE.creamLight);
+    if (chiliHot) {
+      // Cute determined furrowed brow pixel when overheated!
+      buf.set(eyeX, eyeY - 1, PALETTE.outline);
+      buf.set(eyeX + 1, eyeY - 1, skinDeep);
+    }
+  }
+
+  // Crisp 1-2px rhythmic snout & ear steam specks right on the sprite while CHILI is red-hot!
+  if (chiliHot) {
+    const puffUp = f % 2 === 0 ? 0 : 1;
+    // Tiny white steam puff popping from snout nostril
+    buf.fillRect(snoutX + 4, snoutY - 1 - puffUp, 2, 2, '#F5EFE2');
+    buf.set(snoutX + 5, snoutY - 2 - puffUp, PALETTE.flameOrange);
+    // Tiny alternating steam wisp above front ear
+    if (f % 4 < 2) {
+      buf.fillRect(frontEarX + 1, frontEarY - 3, 2, 2, '#F5EFE2');
+    } else {
+      buf.set(frontEarX + 2, frontEarY - 4, '#F5EFE2');
+      buf.set(frontEarX + 1, frontEarY - 3, PALETTE.flameYellow);
+    }
   }
 
   // Cheeky pig smile pixel
@@ -775,6 +811,31 @@ export function createRacerTexturePack(
       ? all8.map((f) => bake(f, { pose: 'gallop', balloonActive: false }))
       : [];
 
+  const isChili = loadout.itemId === 'chili';
+  const chiliTrotFrames = isChili
+    ? all8.map((f) => bake(f, { pose: 'trot', chiliHot: true }))
+    : [];
+  const chiliGallopFrames = isChili
+    ? all8.map((f) => bake(f, { pose: 'gallop', chiliHot: true }))
+    : [];
+  const chiliMudFrames = isChili
+    ? all8.map((f) => bake(f, { pose: 'mud', chiliHot: true }))
+    : [];
+  const chiliAirRiseFrames = isChili
+    ? [0, 2].map((f) => bake(f, { pose: 'air_rise', chiliHot: true }))
+    : [];
+  const chiliAirFallFrames = isChili
+    ? [0, 2].map((f) => bake(f, { pose: 'air_fall', chiliHot: true }))
+    : [];
+  const chiliBurrowFrames =
+    isChili && loadout.moveId === 'burrow'
+      ? [0, 1, 2, 3].map((f) => bake(f, { pose: 'burrow', burrowing: true, chiliHot: true }))
+      : [];
+  const chiliRollTuckFrames =
+    isChili && loadout.moveId === 'roll'
+      ? [0, 1, 2, 3].map((f) => bake(f, { pose: 'roll_tuck', chiliHot: true }))
+      : [];
+
   return {
     trotFrames,
     gallopFrames,
@@ -789,6 +850,13 @@ export function createRacerTexturePack(
     rollTuckFrames,
     poppedTrotFrames,
     poppedGallopFrames,
+    chiliTrotFrames,
+    chiliGallopFrames,
+    chiliMudFrames,
+    chiliAirRiseFrames,
+    chiliAirFallFrames,
+    chiliBurrowFrames,
+    chiliRollTuckFrames,
   };
 }
 
@@ -904,6 +972,7 @@ export function createRaceVisualAssets(): RaceVisualAssets {
       dust: buildChunkyParticle(PALETTE.creamDark, PALETTE.creamLight, PALETTE.woodDark, 4),
       spark: buildChunkyParticle(PALETTE.flameOrange, PALETTE.flameYellow, PALETTE.outline, 4),
       smoke: buildChunkyParticle(PALETTE.puddleMid, PALETTE.puddleLight, PALETTE.ironDark, 5),
+      steam: buildChunkyParticle('#F5EFE2', '#FFFFFF', '#585D66', 5),
       straw: buildChunkyParticle(PALETTE.hayMid, PALETTE.hayLight, PALETTE.woodDeep, 5),
       oil: buildChunkyParticle(PALETTE.oilDark, PALETTE.puddleLight, PALETTE.outline, 5),
       ember: buildChunkyParticle(PALETTE.flameYellow, PALETTE.creamLight, PALETTE.flameOrange, 4),
