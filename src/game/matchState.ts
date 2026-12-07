@@ -1,9 +1,13 @@
 import {
   buildBotLoadout,
   DEFAULT_LOADOUTS,
+  ITEM_SPECS,
+  MOVE_SPECS,
   SLOT_COLORS,
   type BotStyleId,
   type ChaosMode,
+  type ItemId,
+  type MoveId,
   type PigLoadout,
   type RacerConfig,
 } from '../race/loadouts';
@@ -15,11 +19,20 @@ export interface GameSettings {
   heatsTotal: HeatCountOption;
   fillBots: boolean;
   chaosMode: ChaosMode;
+  cooldownEnabled: boolean;
 }
 
 export interface PersistedPrefs {
   playerNames: [string, string, string, string];
   settings: GameSettings;
+}
+
+export interface CupRacerStats {
+  hayHits: number;
+  airtimeSec: number;
+  mudSec: number;
+  bumpsCaused: number;
+  photoFinishes: number;
 }
 
 export interface CupRacerState {
@@ -33,6 +46,12 @@ export interface CupRacerState {
   accentDarkHex: string;
   points: number;
   lastHeatPoints: number;
+  wins: number;
+  totalFinishTimeSec: number;
+  heatRanks: number[];
+  lockedMoveId: MoveId | null;
+  lockedItemId: ItemId | null;
+  stats: CupRacerStats;
   loadout: PigLoadout;
 }
 
@@ -67,8 +86,19 @@ const DEFAULT_PREFS: PersistedPrefs = {
     heatsTotal: 3,
     fillBots: true,
     chaosMode: 'std',
+    cooldownEnabled: true,
   },
 };
+
+export function createEmptyStats(): CupRacerStats {
+  return {
+    hayHits: 0,
+    airtimeSec: 0,
+    mudSec: 0,
+    bumpsCaused: 0,
+    photoFinishes: 0,
+  };
+}
 
 export function sanitizePigName(raw: string, fallback: string): string {
   const cleaned = raw
@@ -104,10 +134,12 @@ export function loadPrefs(): PersistedPrefs {
       s?.heatsTotal === 1 || s?.heatsTotal === 3 || s?.heatsTotal === 5 ? s.heatsTotal : 3;
     const fillBots = typeof s?.fillBots === 'boolean' ? s.fillBots : true;
     const chaosMode: ChaosMode = s?.chaosMode === 'wild' ? 'wild' : 'std';
+    const cooldownEnabled =
+      typeof s?.cooldownEnabled === 'boolean' ? s.cooldownEnabled : true;
 
     return {
       playerNames,
-      settings: { heatsTotal, fillBots, chaosMode },
+      settings: { heatsTotal, fillBots, chaosMode, cooldownEnabled },
     };
   } catch {
     return cloneDefaultPrefs();
@@ -132,6 +164,29 @@ function cloneDefaultPrefs(): PersistedPrefs {
   return {
     playerNames: [...DEFAULT_PREFS.playerNames] as [string, string, string, string],
     settings: { ...DEFAULT_PREFS.settings },
+  };
+}
+
+export function ensureUnlockedLoadout(
+  loadout: PigLoadout,
+  lockedMoveId: MoveId | null,
+  lockedItemId: ItemId | null,
+): PigLoadout {
+  let moveId = loadout.moveId;
+  let itemId = loadout.itemId;
+  if (lockedMoveId && moveId === lockedMoveId) {
+    const idx = MOVE_SPECS.findIndex((m) => m.id === lockedMoveId);
+    moveId = MOVE_SPECS[(idx + 1) % MOVE_SPECS.length]!.id;
+  }
+  if (lockedItemId && itemId === lockedItemId) {
+    const idx = ITEM_SPECS.findIndex((it) => it.id === lockedItemId);
+    itemId = ITEM_SPECS[(idx + 1) % ITEM_SPECS.length]!.id;
+  }
+  return {
+    moveId,
+    moveTune: loadout.moveTune,
+    itemId,
+    itemTune: loadout.itemTune,
   };
 }
 
@@ -169,11 +224,84 @@ export function createCupRoster(
       accentDarkHex: color.dark,
       points: 0,
       lastHeatPoints: 0,
+      wins: 0,
+      totalFinishTimeSec: 0,
+      heatRanks: [],
+      lockedMoveId: null,
+      lockedItemId: null,
+      stats: createEmptyStats(),
       loadout,
     });
   }
 
   return racers;
+}
+
+/**
+ * Explicit Cup Podium tie-breaker order:
+ * 1. Total Points (desc)
+ * 2. Most 1st-Place Wins (desc)
+ * 3. Fastest Total Time (asc)
+ */
+export function sortCupStandings(roster: readonly CupRacerState[]): {
+  ranked: CupRacerState[];
+  hasPointTie: boolean;
+} {
+  const ranked = [...roster].sort((a, b) => {
+    if (b.points !== a.points) return b.points - a.points;
+    if (b.wins !== a.wins) return b.wins - a.wins;
+    if (Math.abs(a.totalFinishTimeSec - b.totalFinishTimeSec) > 0.01) {
+      return a.totalFinishTimeSec - b.totalFinishTimeSec;
+    }
+    return a.slotIndex - b.slotIndex;
+  });
+
+  let hasPointTie = false;
+  for (let i = 1; i < ranked.length; i++) {
+    if (ranked[i]!.points === ranked[i - 1]!.points) {
+      hasPointTie = true;
+      break;
+    }
+  }
+  return { ranked, hasPointTie };
+}
+
+/**
+ * Awards 1–2 short fun 2-word English badges based on real tracked Cup stats.
+ */
+export function computePodiumBadges(
+  roster: readonly CupRacerState[],
+): Map<number, string[]> {
+  const badges = new Map<number, string[]>();
+  for (const r of roster) badges.set(r.slotIndex, []);
+
+  const awardTop = (
+    label: string,
+    pickVal: (r: CupRacerState) => number,
+    minThreshold: number,
+  ): void => {
+    let best: CupRacerState | null = null;
+    let bestVal = minThreshold;
+    for (const r of roster) {
+      const v = pickVal(r);
+      if (v >= bestVal) {
+        bestVal = v;
+        best = r;
+      }
+    }
+    if (best) {
+      const list = badges.get(best.slotIndex)!;
+      if (list.length < 2) list.push(label);
+    }
+  };
+
+  awardTop('PHOTO FINISH', (r) => r.stats.photoFinishes, 1);
+  awardTop('HAY DOZER', (r) => r.stats.hayHits, 2);
+  awardTop('SKY HOG', (r) => r.stats.airtimeSec, 3.0);
+  awardTop('MUD KING', (r) => r.stats.mudSec, 1.5);
+  awardTop('SCRAPPER', (r) => r.stats.bumpsCaused, 3);
+
+  return badges;
 }
 
 export function toRacerConfigs(roster: readonly CupRacerState[]): RacerConfig[] {

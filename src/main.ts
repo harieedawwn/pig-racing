@@ -3,6 +3,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { foleyAudio } from './audio/foley';
 import {
   createCupRoster,
+  createEmptyStats,
   HEAT_POINTS_BY_PLACE,
   loadPrefs,
   resetPrefs,
@@ -98,13 +99,27 @@ class SwineSpeedwayApp {
     return createRandomSeed();
   }
 
+  private isCooldownActiveForCurrentHeat(): boolean {
+    return (
+      this.prefs.settings.cooldownEnabled &&
+      this.prefs.settings.heatsTotal > 1 &&
+      this.heatIndex > 1
+    );
+  }
+
   private prepareHeatTrack(seed: number): void {
     this.currentSeed = seed;
     this.currentTrack = generateTrack(seed, this.prefs.settings.chaosMode);
-    // Refresh deterministic Bot loadouts based on their visible Bot Style + upcoming heat seed
+    const useCooldown = this.isCooldownActiveForCurrentHeat();
     for (const racer of this.roster) {
       if (!racer.isHuman && racer.botStyle) {
-        racer.loadout = buildBotLoadout(racer.botStyle, seed, racer.slotIndex);
+        racer.loadout = buildBotLoadout(
+          racer.botStyle,
+          seed,
+          racer.slotIndex,
+          useCooldown ? racer.lockedMoveId : null,
+          useCooldown ? racer.lockedItemId : null,
+        );
       }
     }
   }
@@ -160,7 +175,7 @@ class SwineSpeedwayApp {
         void this.showTitle();
       },
       onNext: () => {
-        this.showTrackScout();
+        void this.showTrackScout();
       },
     });
   }
@@ -208,11 +223,10 @@ class SwineSpeedwayApp {
     }
 
     const currentHuman = humanRacers[this.buildingHumanCursor]!;
-    // Skip pass-and-play Curtain in 1P mode; show Curtain before every human turn in 2P-4P!
     if (humanRacers.length > 1) {
       this.showCurtain(currentHuman);
     } else {
-      this.showBuildBarn(currentHuman);
+      void this.showBuildBarn(currentHuman);
     }
   }
 
@@ -220,19 +234,21 @@ class SwineSpeedwayApp {
     this.clearUI();
     this.activeUI = new CurtainUI(this.uiRoot, racer, {
       onOpen: () => {
-        this.showBuildBarn(racer);
+        void this.showBuildBarn(racer);
       },
     });
   }
 
-  private showBuildBarn(racer: CupRacerState): void {
+  private async showBuildBarn(racer: CupRacerState): Promise<void> {
     this.clearUI();
+    await this.ensureTitleBackdrop();
     this.activeUI = new BuildBarnUI(
       this.uiRoot,
       racer,
       this.currentTrack!,
       this.heatIndex,
       this.prefs.settings.heatsTotal,
+      this.isCooldownActiveForCurrentHeat(),
       {
         onLockIn: (loadout) => {
           racer.loadout = { ...loadout };
@@ -255,12 +271,14 @@ class SwineSpeedwayApp {
 
     let awardedThisHeat = false;
     let sceneRef: RaceScene | null = null;
+    const isSoloMode = this.playerCount === 1;
 
     const hud = new RaceHUD(
       this.uiRoot,
       this.roster,
       this.heatIndex,
       this.prefs.settings.heatsTotal,
+      isSoloMode,
       {
         onFocusCamera: (mode) => {
           sceneRef?.setCameraMode(mode);
@@ -268,15 +286,24 @@ class SwineSpeedwayApp {
         onCycleCamera: () => {
           sceneRef?.cycleCameraMode();
         },
-        onRestartSameSeed: () => {
-          // Roll back points if restarting after results were already scored
+        onToggleSpeed: () => sceneRef?.toggleSpeedMultiplier() ?? 1,
+        onRebuildSolo: () => {
+          if (!isSoloMode) return;
           if (awardedThisHeat) {
             for (const r of this.roster) {
               r.points = Math.max(0, r.points - r.lastHeatPoints);
+              if (r.heatRanks.length >= this.heatIndex) {
+                const popped = r.heatRanks.pop();
+                if (popped === 1) r.wins = Math.max(0, r.wins - 1);
+              }
               r.lastHeatPoints = 0;
             }
           }
-          void this.startRace(seed);
+          const soloHuman = this.roster.find((r) => r.isHuman);
+          if (soloHuman) {
+            this.buildingHumanCursor = 0;
+            void this.showBuildBarn(soloHuman);
+          }
         },
         onHeatCompleted: (results: readonly RaceResultEntry[]) => {
           if (awardedThisHeat) return;
@@ -290,9 +317,30 @@ class SwineSpeedwayApp {
             const pts = HEAT_POINTS_BY_PLACE[idx] ?? 1;
             racer.lastHeatPoints = pts;
             racer.points += pts;
+            if (idx === 0) racer.wins += 1;
+            const timeContrib =
+              res.finishedNaturally && res.finishTimeSec !== null
+                ? res.finishTimeSec
+                : res.raceEndSec + (1 - res.progress) * 15;
+            racer.totalFinishTimeSec += timeContrib;
+            racer.heatRanks.push(idx + 1);
+            racer.stats.hayHits += res.stats.hayHits;
+            racer.stats.airtimeSec += res.stats.airtimeSec;
+            racer.stats.mudSec += res.stats.mudSec;
+            racer.stats.bumpsCaused += res.stats.bumpsCaused;
+            if (res.stats.photoFinish) {
+              racer.stats.photoFinishes += 1;
+            }
           });
         },
         onNextHeat: () => {
+          // Lock previous heat's Move & Item for 1 heat when COOLDOWN is enabled!
+          const useCooldown =
+            this.prefs.settings.cooldownEnabled && this.prefs.settings.heatsTotal > 1;
+          for (const r of this.roster) {
+            r.lockedMoveId = useCooldown ? r.loadout.moveId : null;
+            r.lockedItemId = useCooldown ? r.loadout.itemId : null;
+          }
           this.heatIndex += 1;
           this.prepareHeatTrack(this.pickNextSeed());
           void this.showTrackScout();
@@ -302,6 +350,12 @@ class SwineSpeedwayApp {
           for (const r of this.roster) {
             r.points = 0;
             r.lastHeatPoints = 0;
+            r.wins = 0;
+            r.totalFinishTimeSec = 0;
+            r.heatRanks = [];
+            r.lockedMoveId = null;
+            r.lockedItemId = null;
+            r.stats = createEmptyStats();
           }
           this.prepareHeatTrack(this.pickNextSeed());
           void this.showTrackScout();

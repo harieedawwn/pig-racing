@@ -713,6 +713,196 @@ class FoleyAudioEngine {
     osc.start(now);
     osc.stop(now + 0.2);
   }
+
+  /**
+   * Hollow wooden overhead beam bonk when aerial pigs hit an Overpass roof (< 320Hz).
+   */
+  public playOverpassBonk(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass || !this.noiseBuffer) return;
+    if (!this.canPlay('overpass', 180)) return;
+
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(195, now);
+    osc.frequency.exponentialRampToValueAtTime(78, now + 0.14);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.46, now + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+    osc.connect(g);
+    g.connect(this.masterLowPass);
+    osc.start(now);
+    osc.stop(now + 0.18);
+  }
+
+  /**
+   * Shallow creek water splash foley.
+   */
+  public playWaterSplash(intensity = 0.7): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass || !this.noiseBuffer) return;
+    if (!this.canPlay('water', 170)) return;
+
+    const now = this.ctx.currentTime;
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(340, now);
+    bp.frequency.exponentialRampToValueAtTime(175, now + 0.13);
+    bp.Q.value = 1.9;
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.24 * Math.max(0.4, intensity), now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+    noise.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterLowPass);
+    noise.start(now);
+    noise.stop(now + 0.16);
+  }
+
+  /**
+   * Muffled earthy dirt-digging scrunch for Burrow move.
+   */
+  public playBurrowDig(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass || !this.noiseBuffer) return;
+    if (!this.canPlay('burrow', 220)) return;
+
+    const now = this.ctx.currentTime;
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(220, now);
+    lp.frequency.exponentialRampToValueAtTime(105, now + 0.12);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.26, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+
+    noise.connect(lp);
+    lp.connect(g);
+    g.connect(this.masterLowPass);
+    noise.start(now);
+    noise.stop(now + 0.14);
+  }
+
+  /**
+   * Deep warm brass farm foghorn blast (< 400Hz) for Horn item shockwave.
+   */
+  public playFoghorn(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass) return;
+    if (!this.canPlay('horn', 380)) return;
+
+    const now = this.ctx.currentTime;
+    for (const freq of [116, 174]) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.92, now + 0.34);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(freq === 116 ? 0.32 : 0.18, now + 0.035);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+      osc.connect(g);
+      g.connect(this.masterLowPass);
+      osc.start(now);
+      osc.stop(now + 0.38);
+    }
+  }
+
+  /**
+   * Damped low-pass balloon pop foley.
+   */
+  public playBalloonPop(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass || !this.noiseBuffer) return;
+    if (!this.canPlay('pop', 160)) return;
+
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(260, now);
+    osc.frequency.exponentialRampToValueAtTime(68, now + 0.06);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.42, now + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+
+    osc.connect(g);
+    g.connect(this.masterLowPass);
+    osc.start(now);
+    osc.stop(now + 0.085);
+  }
+
+  /**
+   * Soft low magnetic iron pull hum.
+   */
+  public playMagnetHum(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass) return;
+    if (!this.canPlay('magnet', 380)) return;
+
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(142, now);
+    osc.frequency.linearRampToValueAtTime(176, now + 0.14);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.18, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+    osc.connect(g);
+    g.connect(this.masterLowPass);
+    osc.start(now);
+    osc.stop(now + 0.18);
+  }
+
+  /**
+   * Mechanical wooden camera shutter clack + finish chime for Photo Finish slow-mo.
+   */
+  public playPhotoShutter(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass || !this.noiseBuffer) return;
+    if (!this.canPlay('shutter', 800)) return;
+
+    const now = this.ctx.currentTime;
+    // Double mechanical shutter click
+    for (const offset of [0, 0.065]) {
+      const t = now + offset;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(offset === 0 ? 290 : 230, t);
+      osc.frequency.exponentialRampToValueAtTime(120, t + 0.04);
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.36, t + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.048);
+
+      osc.connect(g);
+      g.connect(this.masterLowPass);
+      osc.start(t);
+      osc.stop(t + 0.055);
+    }
+  }
 }
 
 export const foleyAudio = new FoleyAudioEngine();

@@ -9,6 +9,13 @@ export interface TerrainChunk {
   readonly texture: Texture;
 }
 
+export interface OverpassSpriteEntry {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly texture: Texture;
+}
+
 export interface RaceEnvironmentArt {
   readonly sky: Texture;
   readonly farHills: Texture;
@@ -22,6 +29,10 @@ export interface RaceEnvironmentArt {
   readonly woodBump: Texture;
   readonly oilBarrel: Texture;
   readonly mudSign: Texture;
+  readonly windmillTower: Texture;
+  readonly windmillBlades: Texture;
+  readonly windStreak: Texture;
+  readonly overpasses: OverpassSpriteEntry[];
   readonly terrainChunks: TerrainChunk[];
 }
 
@@ -636,6 +647,27 @@ function buildTerrainChunks(track: TrackData): TerrainChunk[] {
           } else {
             drawnCrust = false;
           }
+        } else if (surf === 'stream') {
+          // Shallow creek water with crisp dusk-blue pixel ripples & wet pebble bed
+          if (depth <= 4) {
+            const ripple = (wx % 20) >= 3 && (wx % 20) <= 11;
+            buf.set(
+              lx,
+              py,
+              depth === 2 && ripple
+                ? PALETTE.creamLight
+                : depth <= 3 && ripple
+                  ? PALETTE.goggleBlueLight
+                  : PALETTE.goggleBlue,
+            );
+          } else if (depth <= 10) {
+            const stone = (wx % 15) >= 4 && (wx % 15) <= 9 && depth >= 7;
+            buf.set(lx, py, stone ? PALETTE.puddleDark : PALETTE.goggleBlueDark);
+          } else if (depth === 11) {
+            buf.set(lx, py, PALETTE.outline);
+          } else {
+            drawnCrust = false;
+          }
         }
 
         // Unified continuous subterranean soil layers (zero vertical seams between zones!)
@@ -695,6 +727,130 @@ function buildTerrainChunks(track: TrackData): TerrainChunk[] {
   return chunks;
 }
 
+/** Rustic wooden farm barn Overpass / Low Roof structure spanning across the track. */
+function buildOverpassSprites(track: TrackData): OverpassSpriteEntry[] {
+  return track.overpasses.map((op) => {
+    const w = Math.max(64, Math.round(op.endX - op.startX) + 12);
+    const clearance = Math.max(24, Math.round(op.groundY - op.bottomY));
+    const roofPeak = 14;
+    const beamH = Math.round(op.height);
+    const h = roofPeak + beamH + clearance + 4;
+    const buf = new PixelBuffer(w, h);
+
+    // Background timber support pillars at left, center, & right (pigs run cleanly in front!)
+    const postXs = [8, Math.floor(w / 2) - 4, w - 16];
+    for (const px of postXs) {
+      buf.fillRect(px, roofPeak + beamH - 2, 8, clearance + 4, PALETTE.outline);
+      buf.fillRect(px + 1, roofPeak + beamH - 1, 3, clearance + 2, PALETTE.woodDark);
+      buf.fillRect(px + 4, roofPeak + beamH - 1, 3, clearance + 2, PALETTE.woodDeep);
+    }
+
+    // Sloped rustic barn-red shingled roof overhang above timber beam
+    const roofPoly: Array<[number, number]> = [
+      [0, roofPeak + 4],
+      [14, 1],
+      [w - 14, 1],
+      [w - 1, roofPeak + 4],
+    ];
+    buf.fillPolygon(roofPoly, PALETTE.barnRed);
+    for (let y = 4; y < roofPeak + 3; y += 4) {
+      for (let x = 2; x < w - 2; x++) {
+        if (buf.getAlpha(x, y) > 0) {
+          buf.set(x, y, PALETTE.barnRedDark);
+          if (y + 1 < roofPeak + 3 && buf.getAlpha(x, y + 1) > 0) {
+            buf.set(x, y + 1, PALETTE.barnRedLight);
+          }
+        }
+      }
+    }
+    buf.strokePolygon(roofPoly, PALETTE.outline);
+
+    // Heavy horizontal overhead wooden timber lintel beam (exact physical collision height!)
+    const beamTop = roofPeak + 2;
+    buf.fillRect(2, beamTop, w - 4, beamH, PALETTE.outline);
+    buf.fillRect(4, beamTop + 2, w - 8, 3, PALETTE.woodHighlight);
+    buf.fillRect(4, beamTop + 5, w - 8, beamH - 10, PALETTE.woodMid);
+    buf.fillRect(4, beamTop + beamH - 5, w - 8, 3, PALETTE.woodDeep);
+    // Caution painted stripes on front entry edge so players spot the low clearance immediately!
+    for (let sy = beamTop + 3; sy < beamTop + beamH - 4; sy += 5) {
+      buf.fillRect(5, sy, 8, 3, PALETTE.bootYellow);
+    }
+    // Iron bolt heads along timber lintel
+    for (let bx = 20; bx < w - 16; bx += 28) {
+      buf.fillRect(bx, beamTop + 6, 4, 4, PALETTE.outline);
+      buf.fillRect(bx + 1, beamTop + 7, 2, 2, PALETTE.ironLight);
+    }
+
+    return {
+      id: op.id,
+      x: Math.round(op.startX) - 6,
+      y: Math.round(op.bottomY - beamH - roofPeak),
+      texture: toNearestTex(buf),
+    };
+  });
+}
+
+/** Weathered wooden farm windmill lattice tower for WIND zones. */
+function buildWindmillTowerTexture(): Texture {
+  const w = 36;
+  const h = 88;
+  const buf = new PixelBuffer(w, h);
+  // Tapered wooden trestle legs
+  buf.drawLine(14, 14, 4, h - 1, PALETTE.outline, 4);
+  buf.drawLine(21, 14, 31, h - 1, PALETTE.outline, 4);
+  buf.drawLine(14, 14, 4, h - 1, PALETTE.woodMid, 2);
+  buf.drawLine(21, 14, 31, h - 1, PALETTE.woodDark, 2);
+  // Cross braces
+  for (const by of [28, 46, 66]) {
+    const spread = Math.round(((by - 14) / (h - 14)) * 10);
+    buf.fillRect(14 - spread, by, 8 + spread * 2, 4, PALETTE.outline);
+    buf.fillRect(15 - spread, by + 1, 6 + spread * 2, 2, PALETTE.woodLight);
+  }
+  // Top axle hub box
+  buf.fillRect(11, 6, 14, 12, PALETTE.outline);
+  buf.fillRect(12, 7, 12, 10, PALETTE.barnRed);
+  buf.fillRect(13, 8, 10, 2, PALETTE.barnRedLight);
+  return toNearestTex(buf);
+}
+
+/** 4-blade wooden & cloth windmill rotor (rotates smoothly in RaceScene). */
+function buildWindmillBladesTexture(): Texture {
+  const s = 68;
+  const c = 34;
+  const buf = new PixelBuffer(s, s);
+  // Vertical & horizontal wooden spars + stitched cloth sails
+  // Top blade
+  buf.fillRect(c - 1, 2, 3, c - 2, PALETTE.woodDark);
+  buf.fillRect(c + 2, 4, 8, 22, PALETTE.creamLight);
+  buf.fillRect(c + 3, 5, 6, 20, PALETTE.creamMid);
+  // Bottom blade
+  buf.fillRect(c - 1, c, 3, c - 2, PALETTE.woodDark);
+  buf.fillRect(c - 10, c + 8, 8, 22, PALETTE.creamLight);
+  buf.fillRect(c - 9, c + 9, 6, 20, PALETTE.creamMid);
+  // Left blade
+  buf.fillRect(2, c - 1, c - 2, 3, PALETTE.woodDark);
+  buf.fillRect(4, c - 10, 22, 8, PALETTE.creamLight);
+  buf.fillRect(5, c - 9, 20, 6, PALETTE.creamMid);
+  // Right blade
+  buf.fillRect(c, c - 1, c - 2, 3, PALETTE.woodDark);
+  buf.fillRect(c + 8, c + 2, 22, 8, PALETTE.creamLight);
+  buf.fillRect(c + 9, c + 3, 20, 6, PALETTE.creamMid);
+  // Center iron hub
+  buf.fillRect(c - 4, c - 4, 9, 9, PALETTE.ironMid);
+  buf.fillRect(c - 2, c - 2, 5, 5, PALETTE.ironLight);
+  buf.applyOutline(PALETTE.outline);
+  return toNearestTex(buf);
+}
+
+/** Crisp horizontal pixel wind gust streak sprite for WIND zones. */
+function buildWindStreakTexture(): Texture {
+  const buf = new PixelBuffer(36, 6);
+  buf.fillRect(4, 2, 28, 2, PALETTE.creamLight, 185);
+  buf.fillRect(0, 3, 14, 1, PALETTE.puddleLight, 140);
+  buf.fillRect(24, 1, 10, 1, PALETTE.creamMid, 160);
+  return toNearestTex(buf);
+}
+
 export function createRaceEnvironmentArt(track: TrackData): RaceEnvironmentArt {
   return {
     sky: buildCleanSkyTexture(),
@@ -709,6 +865,10 @@ export function createRaceEnvironmentArt(track: TrackData): RaceEnvironmentArt {
     woodBump: buildWoodBumpTexture(),
     oilBarrel: buildOilBarrelTexture(),
     mudSign: buildMudSignTexture(),
+    windmillTower: buildWindmillTowerTexture(),
+    windmillBlades: buildWindmillBladesTexture(),
+    windStreak: buildWindStreakTexture(),
+    overpasses: buildOverpassSprites(track),
     terrainChunks: buildTerrainChunks(track),
   };
 }

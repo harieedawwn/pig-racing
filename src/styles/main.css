@@ -313,11 +313,11 @@ body {
 }
 
 .plank-btn--player.is-selected {
-  transform: translateX(-8px);
+  transform: translateX(-14px);
 }
 
 .plank-btn--player.plank-btn--right.is-selected {
-  transform: translateX(8px);
+  transform: translateX(14px);
 }
 
 .plank-btn:hover {
@@ -325,11 +325,11 @@ body {
 }
 
 .plank-btn--player.is-selected:hover {
-  transform: translate(-8px, -2px);
+  transform: translate(-14px, -2px);
 }
 
 .plank-btn--player.plank-btn--right.is-selected:hover {
-  transform: translate(8px, -2px);
+  transform: translate(14px, -2px);
 }
 
 .plank-btn:active {
@@ -337,11 +337,11 @@ body {
 }
 
 .plank-btn--player.is-selected:active {
-  transform: translate(-6px, 3px);
+  transform: translate(-10px, 3px);
 }
 
 .plank-btn--player.plank-btn--right.is-selected:active {
-  transform: translate(10px, 3px);
+  transform: translate(16px, 3px);
 }
 
 .plank-btn:focus-visible {
@@ -850,38 +850,61 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  pointer-events: none;
+  pointer-events: auto;
 }
 
-.roster-chip {
+.roster-chip-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  padding: 3px 6px;
+  min-width: 56px;
+  min-height: 48px;
+  height: 48px;
+  padding: 0 8px;
   background-color: var(--wood-deep);
-  border: 2px solid var(--outline);
-  box-shadow: 2px 2px 0 var(--outline);
+  border: 3px solid var(--outline);
+  border-radius: 0;
+  box-shadow:
+    inset 0 2px 0 var(--wood-dark),
+    2px 2px 0 var(--outline);
+  cursor: pointer;
+  transition: transform 60ms steps(2, end), background-color 60ms steps(2, end);
 }
 
-.roster-chip.is-human {
+.roster-chip-btn.is-human {
   background-color: var(--wood-dark);
 }
 
-.roster-chip.is-focused {
-  border-color: var(--boot-yellow);
+.roster-chip-btn:hover {
   background-color: var(--wood-mid);
+}
+
+.roster-chip-btn.is-focused {
+  border-color: var(--boot-yellow);
+  background-color: #9e6642;
+  box-shadow:
+    0 0 0 2px var(--outline),
+    inset 0 2px 0 #c48858,
+    2px 2px 0 var(--outline);
+}
+
+.roster-chip-btn:active {
+  transform: translate(1px, 2px);
 }
 
 .roster-swatch {
   display: inline-block;
-  width: 8px;
-  height: 8px;
-  border: 1px solid var(--outline);
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border: 2px solid var(--outline);
 }
 
-.roster-chip svg {
+.roster-chip-btn svg {
   display: block;
   image-rendering: pixelated;
+  pointer-events: none;
 }
 
 .race-pegs {
@@ -890,6 +913,27 @@ body {
   gap: 8px;
   flex: 0 0 auto;
   pointer-events: auto;
+}
+
+.wood-peg-btn--speed.is-speed-2x {
+  background-color: #9e6642;
+  border-color: var(--boot-yellow);
+  box-shadow:
+    0 0 0 2px var(--outline),
+    inset 0 3px 0 #c48858,
+    inset 0 -3px 0 var(--wood-dark),
+    4px 4px 0 var(--outline);
+}
+
+.wood-peg-btn--exit.is-confirming,
+.wood-chip-btn--danger.is-confirming {
+  background-color: var(--barn-red-light);
+  border-color: var(--boot-yellow);
+  box-shadow:
+    0 0 0 2px var(--outline),
+    inset 0 3px 0 #d46b5d,
+    inset 0 -3px 0 var(--barn-red-dark),
+    4px 4px 0 var(--outline);
 }
 
 .wood-peg-btn--cam .cam-pip {
@@ -1197,22 +1241,31 @@ body {
   min-width: 0;
   height: 48px;
   padding: 0 10px;
-  background-color: var(--wood-deep);
-  color: var(--cream-light);
+  background-color: var(--cream-light);
+  color: var(--outline);
+  -webkit-text-fill-color: var(--outline);
+  caret-color: var(--outline);
   border: 3px solid var(--outline);
   border-radius: 0;
-  box-shadow: inset 0 3px 0 #26160e;
+  box-shadow: inset 0 3px 0 var(--cream-dark);
   font-family: 'Courier New', Courier, monospace;
   font-size: 18px;
-  font-weight: 700;
+  font-weight: 800;
   letter-spacing: 2px;
   text-transform: uppercase;
   outline: none;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .wood-name-input:focus {
   border-color: var(--boot-yellow);
-  background-color: #462a1a;
+  background-color: #fbf0da;
+  color: var(--outline);
+  -webkit-text-fill-color: var(--outline);
+  box-shadow:
+    0 0 0 2px var(--outline),
+    inset 0 2px 0 var(--cream-mid);
 }
 
 .wood-peg-btn--dice {
@@ -1476,16 +1529,21 @@ body {
   box-shadow: 2px 2px 0 var(--outline);
 }
 
-/* ---- BUILD & TUNE BARN ---- */
+/* ---- BUILD & TUNE BARN (MILESTONE 4: 8x12 ARSENAL + PINNED 10-SEG MAP + MICRO-HINTS) ---- */
 .wood-overlay--barn {
-  background-color: rgba(36, 23, 18, 0.78);
+  background-color: rgba(36, 23, 18, 0.8);
+  padding:
+    max(10px, env(safe-area-inset-top))
+    max(12px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left));
 }
 
 .barn-layout {
   display: grid;
-  grid-template-columns: 310px 1fr;
-  gap: 16px;
-  width: min(1060px, 100%);
+  grid-template-columns: 296px 1fr;
+  gap: 14px;
+  width: min(1140px, 100%);
   align-items: stretch;
 }
 
@@ -1493,15 +1551,15 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 12px;
-  padding: 18px 16px;
+  gap: 10px;
+  padding: 16px 14px;
   width: auto;
 }
 
 .barn-player-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   padding-bottom: 8px;
   border-bottom: 3px solid var(--outline);
   box-shadow: 0 2px 0 var(--wood-light);
@@ -1520,6 +1578,18 @@ body {
   min-width: 0;
   display: flex;
   align-items: center;
+}
+
+.barn-synergy-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  background-color: var(--wood-deep);
+  border: 2px solid var(--boot-yellow);
+  box-shadow: 2px 2px 0 var(--outline);
 }
 
 .barn-player-title svg,
@@ -1549,7 +1619,7 @@ body {
 .barn-pig-canvas {
   display: block;
   width: 100%;
-  height: 196px;
+  height: 186px;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
@@ -1558,33 +1628,87 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  justify-content: center;
+  gap: 8px;
 }
 
 .barn-summary-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 7px;
+  padding: 4px 8px;
   background-color: var(--wood-dark);
   border: 2px solid var(--outline);
 }
 
-.barn-zone-reminder {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.barn-track-portrait {
+  display: none;
 }
 
-.barn-zone-chip {
-  display: inline-flex;
+.barn-track-wide {
+  display: block;
+}
+
+/* Pinned 10-Segment Ordered Track Mini-Map */
+.barn-track-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  background-color: var(--wood-deep);
+  border: 3px solid var(--outline);
+  box-shadow: inset 0 2px 0 #26160e;
+}
+
+.barn-track-segs {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 3px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.track-seg {
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  background-color: var(--wood-deep);
+  gap: 1px;
+  padding: 2px 1px;
+  background-color: var(--wood-dark);
   border: 2px solid var(--outline);
+  cursor: pointer;
+}
+
+.track-seg.is-active,
+.track-seg:hover {
+  background-color: #9e6642;
+  border-color: var(--boot-yellow);
+}
+
+.track-seg-num {
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--cream-mid);
+}
+
+.track-seg.is-active .track-seg-num {
+  color: var(--boot-yellow);
+}
+
+.barn-track-callout {
+  flex: 0 0 auto;
+  min-width: 72px;
+  text-align: center;
+  padding: 4px 6px;
+  background-color: var(--wood-dark);
+  border: 2px solid var(--outline);
+  color: var(--boot-yellow);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  white-space: nowrap;
 }
 
 .barn-lock-desktop {
@@ -1597,13 +1721,13 @@ body {
 }
 
 .plank-btn--lock {
-  width: 240px;
-  height: 68px;
+  width: 232px;
+  height: 64px;
 }
 
 .plank-btn--lock-mobile {
-  width: min(260px, 100%);
-  height: 58px;
+  width: min(250px, 100%);
+  height: 54px;
 }
 
 /* Right Workbench */
@@ -1611,8 +1735,8 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 14px;
-  padding: 18px 18px;
+  gap: 8px;
+  padding: 12px 14px;
   width: auto;
   min-width: 0;
 }
@@ -1624,8 +1748,8 @@ body {
 .barn-section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 8px 10px;
   background-color: var(--wood-dark);
   border: 3px solid var(--outline);
   box-shadow: inset 0 2px 0 var(--wood-deep);
@@ -1638,7 +1762,7 @@ body {
 
 .barn-tile-grid {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .barn-tile-grid--move {
@@ -1650,14 +1774,15 @@ body {
 }
 
 .barn-tile {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 3px;
   min-width: 48px;
-  min-height: 62px;
-  padding: 6px 4px;
+  min-height: 50px;
+  padding: 4px 3px;
   background-color: var(--wood-mid);
   border: 3px solid var(--outline);
   border-radius: 0;
@@ -1667,9 +1792,10 @@ body {
     3px 3px 0 var(--outline);
   cursor: pointer;
   transition: transform 60ms steps(2, end);
+  overflow: hidden;
 }
 
-.barn-tile:hover {
+.barn-tile:hover:not(:disabled) {
   background-color: var(--wood-light);
 }
 
@@ -1684,7 +1810,7 @@ body {
     3px 5px 0 var(--outline);
 }
 
-.barn-tile:active {
+.barn-tile:active:not(:disabled) {
   transform: translate(1px, 2px);
 }
 
@@ -1693,13 +1819,50 @@ body {
   outline-offset: 2px;
 }
 
+/* Heat Cooldown Locked Tile: Weathered dim face + nailed wooden slat bar + padlock */
+.barn-tile.is-locked {
+  background-color: #462b1c;
+  border-color: var(--outline);
+  cursor: not-allowed;
+  box-shadow: inset 0 2px 0 #26160e;
+}
+
+.tile-slat-lock {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(36, 23, 18, 0.56);
+  pointer-events: none;
+}
+
+.tile-slat-lock::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  top: 50%;
+  height: 12px;
+  transform: translateY(-50%);
+  background-color: var(--wood-dark);
+  border-top: 2px solid var(--outline);
+  border-bottom: 2px solid var(--outline);
+  z-index: 0;
+}
+
+.tile-slat-lock svg {
+  position: relative;
+  z-index: 1;
+}
+
 /* Mechanical 5-Notch TUNE Lever */
 .tune-lever {
   display: grid;
-  grid-template-columns: 102px 1fr 102px;
+  grid-template-columns: 98px 1fr 98px;
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
+  gap: 6px;
+  padding: 2px 8px;
   background-color: var(--wood-deep);
   border: 3px solid var(--outline);
 }
@@ -1707,7 +1870,7 @@ body {
 .tune-end {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .tune-end--right {
@@ -1780,7 +1943,35 @@ body {
   outline-offset: 2px;
 }
 
+/* Ultra-Compact 1-Line Wooden Plaque Micro-Hints (Plain English) */
+.barn-micro-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  padding: 4px 8px;
+  background-color: #2f1c12;
+  border: 2px solid var(--outline);
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.micro-hint-effect {
+  color: var(--cream-light);
+  font-weight: 700;
+}
+
+.micro-hint-tune {
+  color: var(--cream-mid);
+  font-weight: 700;
+}
+
 /* Heat Results & Cup Podium Extras */
+.wood-board--podium {
+  width: min(560px, 100%);
+}
+
 .result-row--cup {
   grid-template-columns: 52px 34px 1fr auto auto;
   gap: 8px;
@@ -1811,10 +2002,115 @@ body {
   border: 2px solid var(--outline);
 }
 
-/* ---- MOBILE LANDSCAPE (844x390) OVERRIDES FOR MILESTONE 3 ---- */
+.result-time.is-dnf {
+  padding: 2px 5px;
+  background-color: var(--wood-deep);
+  border: 2px solid var(--barn-red-dark);
+}
+
+.podium-champ-gear {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  background-color: var(--wood-deep);
+  border: 2px solid var(--boot-yellow);
+}
+
+.result-row--podium {
+  grid-template-columns: 52px 34px 1fr auto;
+  gap: 10px;
+}
+
+.podium-identity-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.podium-name-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.podium-heat-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.podium-heat-pip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  background-color: var(--wood-deep);
+  border: 2px solid var(--outline);
+  color: var(--cream-mid);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.podium-heat-pip.is-first {
+  background-color: var(--boot-yellow);
+  color: var(--outline);
+}
+
+.podium-badges-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.podium-badge-chip {
+  padding: 2px 5px;
+  background-color: var(--barn-red-dark);
+  border: 2px solid var(--outline);
+  color: var(--cream-light);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+}
+
+.podium-score-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.podium-tie-detail {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--cream-mid);
+  white-space: nowrap;
+}
+
+.podium-tie-rule {
+  text-align: center;
+  padding: 5px 8px;
+  margin-bottom: 12px;
+  background-color: var(--wood-deep);
+  border: 2px solid var(--outline);
+  color: var(--cream-mid);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+.podium-tie-rule.is-active {
+  border-color: var(--boot-yellow);
+  color: var(--boot-yellow);
+}
+
+/* ---- MOBILE LANDSCAPE (844x390) OVERRIDES FOR MILESTONE 4 ---- */
 @media (max-height: 500px) and (min-aspect-ratio: 19 / 20) {
   .wood-board--settings {
-    width: min(560px, 100%);
+    width: min(600px, 100%);
     padding: 12px 16px;
   }
 
@@ -1829,11 +2125,7 @@ body {
   }
 
   .settings-row {
-    padding: 6px 10px;
-  }
-
-  .settings-row--full {
-    grid-column: 1 / -1;
+    padding: 5px 10px;
   }
 
   .wood-board--roster,
@@ -1856,7 +2148,7 @@ body {
   }
 
   .scout-elevation-canvas {
-    height: 92px;
+    height: 88px;
   }
 
   .scout-legend {
@@ -1889,41 +2181,54 @@ body {
     min-height: 50px;
   }
 
-  /* Compact side-by-side Build Barn with swappable MOVE/ITEM tabs on Landscape */
+  /* Compact side-by-side Build Barn on Mobile Landscape (844x390) */
+  .wood-overlay--barn {
+    padding:
+      max(6px, env(safe-area-inset-top))
+      max(8px, env(safe-area-inset-right))
+      max(6px, env(safe-area-inset-bottom))
+      max(8px, env(safe-area-inset-left));
+  }
+
   .barn-layout {
-    grid-template-columns: 244px 1fr;
-    gap: 10px;
+    grid-template-columns: 232px 1fr;
+    gap: 8px;
     width: 100%;
   }
 
   .barn-preview-bay {
-    padding: 10px 12px;
-    gap: 8px;
+    padding: 8px 10px;
+    gap: 6px;
   }
 
   .barn-pig-canvas {
-    height: 126px;
-  }
-
-  .barn-zone-reminder {
-    display: none;
+    height: 112px;
   }
 
   .plank-btn--lock {
-    width: 196px;
-    height: 54px;
+    width: 186px;
+    height: 50px;
   }
 
   .barn-workbench {
-    padding: 10px 12px;
-    gap: 8px;
+    padding: 8px 10px;
+    gap: 6px;
     justify-content: flex-start;
+  }
+
+  .barn-track-strip {
+    padding: 3px 6px;
+    gap: 6px;
+  }
+
+  .track-seg-num {
+    display: none;
   }
 
   .barn-tabs {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: 6px;
   }
 
   .barn-tab-btn {
@@ -1950,8 +2255,8 @@ body {
 
   .barn-section {
     display: none;
-    padding: 8px 10px;
-    gap: 8px;
+    padding: 6px 8px;
+    gap: 5px;
   }
 
   .barn-section.is-tab-visible {
@@ -1962,22 +2267,42 @@ body {
     display: none;
   }
 
+  .barn-tile-grid--move {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
   .barn-tile-grid--item {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 
   .barn-tile {
-    min-height: 54px;
-    padding: 4px;
+    min-height: 48px;
+    padding: 2px;
   }
 
   .tune-lever {
-    grid-template-columns: 88px 1fr 88px;
-    padding: 4px 6px;
+    grid-template-columns: 84px 1fr 84px;
+    padding: 0 6px;
+  }
+
+  .barn-micro-hint {
+    padding: 3px 6px;
+    font-size: 10px;
+  }
+
+  .wood-board--podium {
+    width: min(560px, 100%);
+    padding: 10px 14px;
+  }
+
+  .podium-tie-rule {
+    margin-bottom: 8px;
+    padding: 3px 6px;
+    font-size: 10px;
   }
 }
 
-/* ---- MOBILE PORTRAIT (390x844) OVERRIDES FOR MILESTONE 3 ---- */
+/* ---- MOBILE PORTRAIT (390x844) OVERRIDES FOR MILESTONE 4 ---- */
 @media (max-aspect-ratio: 19 / 20) {
   .wood-board--roster {
     width: min(362px, 100%);
@@ -2000,24 +2325,61 @@ body {
   }
 
   .scout-elevation-canvas {
-    height: 106px;
+    height: 100px;
   }
 
-  /* Portrait Build Barn: Compact Upper Pig Preview + Lower Thumb-Zone Workbench */
+  .roster-chip-btn {
+    padding: 0 6px;
+    min-width: 52px;
+  }
+
+  /* Portrait Build Barn: Compact Upper Pig Preview + Pinned 10-Seg Strip + Lower Thumb Workbench */
+  .wood-overlay--barn {
+    padding:
+      max(8px, env(safe-area-inset-top))
+      max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom))
+      max(8px, env(safe-area-inset-left));
+  }
+
   .barn-layout {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    width: min(364px, 100%);
+    gap: 8px;
+    width: min(370px, 100%);
   }
 
   .barn-preview-bay {
-    padding: 12px 12px 10px;
-    gap: 8px;
+    padding: 10px 10px 8px;
+    gap: 6px;
   }
 
   .barn-pig-canvas {
-    height: 132px;
+    height: 98px;
+  }
+
+  .barn-summary-row {
+    display: none;
+  }
+
+  .barn-track-wide {
+    display: none;
+  }
+
+  .barn-track-portrait {
+    display: block;
+  }
+
+  .barn-track-strip {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 4px 5px;
+  }
+
+  .barn-track-callout {
+    padding: 2px 6px;
+    font-size: 10px;
   }
 
   .barn-lock-desktop {
@@ -2031,8 +2393,8 @@ body {
   }
 
   .barn-workbench {
-    padding: 12px 12px;
-    gap: 10px;
+    padding: 10px 10px;
+    gap: 8px;
   }
 
   .barn-tabs {
@@ -2065,8 +2427,8 @@ body {
 
   .barn-section {
     display: none;
-    padding: 10px 8px;
-    gap: 10px;
+    padding: 8px 6px;
+    gap: 6px;
   }
 
   .barn-section.is-tab-visible {
@@ -2078,23 +2440,23 @@ body {
   }
 
   .barn-tile-grid--move {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .barn-tile-grid--item {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .barn-tile {
-    min-height: 60px;
+    min-height: 50px;
+    padding: 3px 2px;
   }
 
-  /* Stack opposing Tune labels cleanly above 5 full-size 48x48px notch buttons on Portrait */
   .tune-lever {
     grid-template-columns: 1fr 1fr;
     grid-template-rows: auto auto;
-    row-gap: 4px;
-    padding: 6px 8px;
+    row-gap: 2px;
+    padding: 4px 6px;
   }
 
   .tune-end--left {
@@ -2112,17 +2474,31 @@ body {
     grid-row: 2;
   }
 
+  .barn-micro-hint {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    font-size: 10px;
+  }
+
   .result-row--cup {
-    grid-template-columns: 44px 30px 1fr auto;
+    grid-template-columns: 44px 30px 1fr auto auto;
+    gap: 6px;
   }
 
   .result-gear-mini {
     display: none;
   }
 
-  .result-time {
-    display: none;
+  .result-row--podium {
+    grid-template-columns: 44px 30px 1fr auto;
+    gap: 6px;
+  }
+
+  .podium-tie-detail {
+    font-size: 9px;
   }
 }
+
 
 

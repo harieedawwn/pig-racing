@@ -139,23 +139,23 @@ export function renderWoodenPlankSvg(
   const W = Math.max(baseW, textW + 34);
   const H = isPlay ? 30 : 25;
 
-  const topEdge = isPlay ? '#C48858' : selected ? PALETTE.woodHighlight : PALETTE.woodLight;
+  const topEdge = isPlay ? '#C48858' : selected ? PALETTE.bootYellowLight : PALETTE.woodLight;
   const mainWood = isPlay
     ? '#965F3B'
     : selected
-      ? '#9E6642'
-      : PALETTE.woodMid;
+      ? '#B8783E'
+      : '#663E26';
   const midGrain = isPlay
     ? PALETTE.woodMid
     : selected
-      ? PALETTE.woodLight
+      ? '#9A602E'
       : PALETTE.woodDark;
   const bottomEdge = isPlay
     ? PALETTE.woodDeep
     : selected
-      ? PALETTE.woodDark
+      ? PALETTE.bootYellowDark
       : PALETTE.woodDeep;
-  const textFill = isPlay ? '#F7E3BA' : selected ? PALETTE.creamLight : PALETTE.creamMid;
+  const textFill = isPlay ? '#F7E3BA' : selected ? '#FFF1CC' : PALETTE.creamDark;
 
   // Build stepped pixel silhouette rows [xLeft, xRight] for each y in [1..H-3]
   const rows: Array<{ y: number; l: number; r: number }> = [];
@@ -169,18 +169,14 @@ export function renderWoodenPlankSvg(
     const dy = Math.abs(y - midY);
 
     if (variant === 'left') {
-      // Pointed left arrow edge like 1P and 3P in Style A reference!
       l = Math.min(13, 2 + Math.floor(dy * 1.15));
-      // Rustic uneven timber right end
       if (y === bodyTop || y === bodyBot) r -= 1;
-      if (y === midY - 1 || y === midY) r -= 2; // Small timber notch
+      if (y === midY - 1 || y === midY) r -= 2;
     } else if (variant === 'right') {
-      // Pointed right arrow edge like 4P in Style A reference!
       r = W - 3 - Math.min(13, Math.floor(dy * 1.15));
       if (y === bodyTop || y === bodyBot) l += 1;
-      if (y === midY + 1) l += 2; // Timber split notch
+      if (y === midY + 1) l += 2;
     } else if (variant === 'rect') {
-      // Straight weathered board like 2P in Style A reference!
       if (y === bodyTop || y === bodyBot) {
         l += 1;
         r -= 1;
@@ -188,7 +184,6 @@ export function renderWoodenPlankSvg(
       if (y === midY - 2) l += 2;
       if (y === midY + 2) r -= 2;
     } else {
-      // Heavy sturdy PLAY plank
       if (y === bodyTop || y === bodyBot) {
         l += 2;
         r -= 2;
@@ -263,12 +258,22 @@ export function renderWoodenPlankSvg(
     );
   }
 
-  // 6) Physical wooden notch & brass marker when selected on 1P–4P planks
+  // 6) Unmistakable painted golden arrow bracket & iron clasp when selected on 1P–4P planks!
   if (selected && !isPlay) {
-    const badgeX = variant === 'right' ? 9 : W - 13;
-    parts.push(`<rect x="${badgeX - 1}" y="${midY - 3}" width="5" height="7" fill="${PALETTE.outline}"/>`);
-    parts.push(`<rect x="${badgeX}" y="${midY - 2}" width="3" height="5" fill="${PALETTE.bootYellow}"/>`);
-    parts.push(`<rect x="${badgeX}" y="${midY - 2}" width="2" height="2" fill="${PALETTE.bootYellowLight}"/>`);
+    // Left painted golden pointer chevron
+    const lx = variant === 'left' ? 12 : 8;
+    parts.push(`<rect x="${lx}" y="${midY - 4}" width="3" height="9" fill="${PALETTE.outline}"/>`);
+    parts.push(`<rect x="${lx + 3}" y="${midY - 3}" width="2" height="7" fill="${PALETTE.outline}"/>`);
+    parts.push(`<rect x="${lx + 5}" y="${midY - 2}" width="2" height="5" fill="${PALETTE.outline}"/>`);
+    parts.push(`<rect x="${lx + 1}" y="${midY - 3}" width="2" height="7" fill="${PALETTE.bootYellowLight}"/>`);
+    parts.push(`<rect x="${lx + 3}" y="${midY - 2}" width="2" height="5" fill="${PALETTE.bootYellow}"/>`);
+    parts.push(`<rect x="${lx + 5}" y="${midY - 1}" width="1" height="3" fill="${PALETTE.creamLight}"/>`);
+
+    // Right hammered brass clasp bracket
+    const rx = variant === 'right' ? W - 18 : W - 13;
+    parts.push(`<rect x="${rx}" y="${midY - 4}" width="6" height="9" fill="${PALETTE.outline}"/>`);
+    parts.push(`<rect x="${rx + 1}" y="${midY - 3}" width="4" height="7" fill="${PALETTE.bootYellow}"/>`);
+    parts.push(`<rect x="${rx + 1}" y="${midY - 3}" width="4" height="2" fill="${PALETTE.bootYellowLight}"/>`);
   }
 
   // 7) Carved / painted crisp pixel lettering centered on plank

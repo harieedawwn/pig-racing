@@ -67,11 +67,16 @@ export class RaceCamera {
 
     if (this.mode !== 'pack') {
       const pig = pigs[this.mode] ?? pigs[0]!;
-      const lead = Math.max(24, Math.min(84, pig.body.velocity.x * 20));
+      targetZoom = isPortrait ? 0.96 : 1.04;
+      const visibleW = logicalViewW / targetZoom;
+      // Place focused pig comfortably around ~35%-42% from left edge (so ~58%-65% ahead is visible!)
+      const desiredLead = visibleW * (isPortrait ? 0.08 : 0.13);
+      const speedExtra = Math.max(0, Math.min(visibleW * 0.05, pig.body.velocity.x * 3.5));
+      const maxSafeLead = visibleW * 0.18;
+      const lead = Math.min(maxSafeLead, desiredLead + speedExtra);
       targetX = pig.body.position.x + lead;
-      const groundY = sampleHeightAt(this.track.samples, this.track.sampleStep, targetX);
-      targetY = pig.body.position.y * 0.45 + (groundY - 34) * 0.55;
-      targetZoom = isPortrait ? 0.98 : 1.04;
+      const groundY = sampleHeightAt(this.track.samples, this.track.sampleStep, pig.body.position.x + 28);
+      targetY = pig.body.position.y * 0.5 + (groundY - 34) * 0.5;
     } else {
       // Focus on active racing pack (prefer unfinished pigs while race is running)
       const active = pigs.filter((p) => !p.finished);

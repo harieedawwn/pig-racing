@@ -2,7 +2,12 @@ import { PixelBuffer } from '../art/pixelBuffer';
 import { foleyAudio } from '../audio/foley';
 import type { CupRacerState } from '../game/matchState';
 import { PALETTE } from '../palette';
-import { sampleHeightAt, type TrackData } from '../race/TrackGenerator';
+import {
+  getZoneShortLabel,
+  sampleHeightAt,
+  type TerrainZoneKind,
+  type TrackData,
+} from '../race/TrackGenerator';
 import { getZoneIconId, renderBarnIconSvg } from './barnIcons';
 import {
   renderPixelIconSvg,
@@ -16,8 +21,8 @@ export interface TrackScoutCallbacks {
 }
 
 /**
- * Renders a crisp pixel mini-elevation strip of the upcoming seeded track
- * onto an integer-grid PixelBuffer so all players can scout hills, mud, ramps, hay, and oil together.
+ * Renders a crisp 1:1 square-pixel mini-elevation strip of the upcoming seeded track
+ * including hills, mud, ramps, hay, oil, low overpass roofs, wind zones, and shallow streams.
  */
 function renderElevationStripToCanvas(canvas: HTMLCanvasElement, track: TrackData): void {
   const H = 64;
@@ -38,6 +43,17 @@ function renderElevationStripToCanvas(canvas: HTMLCanvasElement, track: TrackDat
 
   const spanX = Math.max(1, track.worldEndX);
   const spanY = Math.max(40, track.maxY - track.minY);
+  const toGy = (wy: number): number => Math.round(20 + ((wy - track.minY) / spanY) * 26);
+
+  // Wind zone upper-air gusts in sky
+  for (const wz of track.windZones) {
+    const x0 = Math.round((wz.startX / spanX) * (W - 1));
+    const x1 = Math.round((wz.endX / spanX) * (W - 1));
+    for (let gx = x0 + 2; gx < x1 - 4; gx += 10) {
+      buf.fillRect(gx, 10, 6, 1, PALETTE.creamLight);
+      buf.fillRect(gx + 3, 15, 5, 1, PALETTE.puddleLight);
+    }
+  }
 
   for (let px = 0; px < W; px++) {
     const wx = (px / (W - 1)) * spanX;
@@ -45,9 +61,7 @@ function renderElevationStripToCanvas(canvas: HTMLCanvasElement, track: TrackDat
     const idx = Math.max(0, Math.min(track.samples.length - 1, Math.floor(wx / track.sampleStep)));
     const surf = track.samples[idx]!.surface;
 
-    // Map elevation cleanly into middle-lower strip [20..46]
-    const normY = (wy - track.minY) / spanY;
-    const gy = Math.round(20 + normY * 26);
+    const gy = toGy(wy);
 
     for (let py = gy; py < H; py++) {
       const depth = py - gy;
@@ -65,12 +79,24 @@ function renderElevationStripToCanvas(canvas: HTMLCanvasElement, track: TrackDat
                   ? PALETTE.ironLight
                   : surf === 'oil'
                     ? PALETTE.oilDark
-                    : PALETTE.mudLight;
+                    : surf === 'stream'
+                      ? PALETTE.goggleBlueLight
+                      : PALETTE.mudLight;
         buf.set(px, py, crust);
       } else {
         buf.set(px, py, depth < 12 ? PALETTE.mudMid : PALETTE.woodDark);
       }
     }
+  }
+
+  // Draw crisp red barn-roof Overpass beams hovering above their segments!
+  for (const op of track.overpasses) {
+    const x0 = Math.round((op.startX / spanX) * (W - 1));
+    const x1 = Math.round((op.endX / spanX) * (W - 1));
+    const gy = toGy(op.groundY);
+    const roofY = Math.max(8, gy - 11);
+    buf.fillRect(x0, roofY, Math.max(4, x1 - x0), 4, PALETTE.outline);
+    buf.fillRect(x0 + 1, roofY + 1, Math.max(2, x1 - x0 - 2), 2, PALETTE.barnRedLight);
   }
 
   // Start line & finish line vertical wooden post ticks
@@ -87,8 +113,8 @@ function renderElevationStripToCanvas(canvas: HTMLCanvasElement, track: TrackDat
 
 /**
  * TRACK_SCOUT — Shared Screen before passing the device:
- * Shows HEAT X/Y, crisp pixel mini-elevation strip with zone marker icons,
- * cumulative standings on Heat 2+, and the BUILD plank button.
+ * Shows HEAT X/Y, crisp 1:1 square-pixel mini-elevation strip with all 10 zone markers,
+ * zone counts (including LOW, WIND, STREAM), cumulative standings on Heat 2+, and BUILD plank.
  */
 export class TrackScoutUI {
   private readonly root: HTMLElement;
@@ -117,53 +143,49 @@ export class TrackScoutUI {
   }
 
   private render(): void {
-    // Build iconic zone markers along the elevation strip (up to 8 evenly spaced key zones)
     const middleZones = this.track.zones.filter((z) => getZoneIconId(z.kind) !== null);
     const markersHtml = middleZones
       .map((zone) => {
         const iconId = getZoneIconId(zone.kind);
         if (!iconId) return '';
         const midX = (zone.startX + zone.endX) * 0.5;
-        const pct = Math.max(6, Math.min(94, (midX / Math.max(1, this.track.worldEndX)) * 100));
+        const pct = Math.max(5, Math.min(95, (midX / Math.max(1, this.track.worldEndX)) * 100));
         return `
           <span class="scout-zone-pin" style="left: ${pct.toFixed(1)}%;" aria-hidden="true">
-            ${renderBarnIconSvg(iconId, 18)}
+            ${renderBarnIconSvg(iconId, 16)}
           </span>
         `;
       })
       .join('');
 
-    // Summarize distinct zone counts cleanly with crisp 1-word labels + icons
-    const counts = {
-      rolling_hills: 0,
-      mud_pit: 0,
-      jump_ramp: 0,
-      cobble_hay: 0,
-      oil_slope: 0,
-    };
+    const zoneTypes: readonly TerrainZoneKind[] = [
+      'rolling_hills',
+      'mud_pit',
+      'jump_ramp',
+      'cobble_hay',
+      'oil_slope',
+      'overpass',
+      'wind',
+      'stream',
+    ];
+    const counts = new Map<TerrainZoneKind, number>();
     for (const z of middleZones) {
-      if (z.kind in counts) {
-        counts[z.kind as keyof typeof counts] += 1;
-      }
+      counts.set(z.kind, (counts.get(z.kind) ?? 0) + 1);
     }
 
-    const legendEntries: ReadonlyArray<{ icon: string; label: string; count: number }> = [
-      { icon: 'zone-hill', label: 'HILL', count: counts.rolling_hills },
-      { icon: 'zone-mud', label: 'MUD', count: counts.mud_pit },
-      { icon: 'zone-ramp', label: 'RAMP', count: counts.jump_ramp },
-      { icon: 'zone-hay', label: 'HAY', count: counts.cobble_hay },
-      { icon: 'zone-oil', label: 'OIL', count: counts.oil_slope },
-    ];
-
-    const legendHtml = legendEntries
-      .map(
-        (e) => `
-        <span class="scout-legend-chip">
-          ${renderBarnIconSvg(e.icon, 18)}
-          ${renderPixelTextSvg(`${e.label} ${e.count}`, { fill: PALETTE.creamLight, scale: 1, letterSpacing: 1 })}
-        </span>
-      `,
-      )
+    const legendHtml = zoneTypes
+      .filter((k) => (counts.get(k) ?? 0) > 0)
+      .map((k) => {
+        const icon = getZoneIconId(k)!;
+        const label = getZoneShortLabel(k) ?? '';
+        const count = counts.get(k) ?? 0;
+        return `
+          <span class="scout-legend-chip">
+            ${renderBarnIconSvg(icon, 16)}
+            ${renderPixelTextSvg(`${label} ${count}`, { fill: PALETTE.creamLight, scale: 1, letterSpacing: 1 })}
+          </span>
+        `;
+      })
       .join('');
 
     const standingsHtml =
@@ -171,7 +193,7 @@ export class TrackScoutUI {
         ? `
           <div class="scout-standings" aria-label="Cup Standings">
             ${[...this.roster]
-              .sort((a, b) => b.points - a.points)
+              .sort((a, b) => b.points - a.points || b.wins - a.wins)
               .map(
                 (r) => `
                 <span class="standing-pill">

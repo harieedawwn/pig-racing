@@ -33,8 +33,9 @@ export interface SignpostUICallbacks {
 
 /**
  * Diegetic Wooden Signpost UI overlay for Swine Speedway (Title Screen + Expanded Settings Modal).
- * - Zero emojis, zero CSS gradients, zero SaaS cards.
- * - All interactive touch targets >= 48x48px with safe-area awareness.
+ * - Unmistakably highlighted active 1P-4P plank
+ * - COOLDOWN: ON / OFF toggle for multi-heat cups
+ * - 2-tap inline SURE? confirmation (3s) on destructive RESET
  */
 export class SignpostUI {
   private root: HTMLElement;
@@ -42,6 +43,8 @@ export class SignpostUI {
   private playerCount: PlayerCount;
   private settings: GameSettings;
   private settingsOpen = false;
+  private resetConfirming = false;
+  private resetConfirmTimer: number | null = null;
 
   constructor(
     root: HTMLElement,
@@ -60,10 +63,19 @@ export class SignpostUI {
   private onKeyDown = (e: KeyboardEvent): void => {
     if (e.key === 'Escape' && this.settingsOpen) {
       foleyAudio.playPegClick();
+      this.clearResetConfirm();
       this.settingsOpen = false;
       this.render();
     }
   };
+
+  private clearResetConfirm(): void {
+    this.resetConfirming = false;
+    if (this.resetConfirmTimer !== null) {
+      window.clearTimeout(this.resetConfirmTimer);
+      this.resetConfirmTimer = null;
+    }
+  }
 
   private selectPlayers(count: PlayerCount): void {
     this.playerCount = count;
@@ -73,6 +85,7 @@ export class SignpostUI {
 
   private launchFlow(): void {
     foleyAudio.playBoardThud();
+    this.clearResetConfirm();
     this.settingsOpen = false;
     this.callbacks.onPlay(this.playerCount);
   }
@@ -84,6 +97,7 @@ export class SignpostUI {
 
   private toggleSettings(): void {
     foleyAudio.playPegClick();
+    this.clearResetConfirm();
     this.settingsOpen = !this.settingsOpen;
     this.render();
   }
@@ -114,7 +128,30 @@ export class SignpostUI {
     this.render();
   }
 
-  private resetPreferences(): void {
+  private toggleCooldown(): void {
+    this.settings = {
+      ...this.settings,
+      cooldownEnabled: !this.settings.cooldownEnabled,
+    };
+    foleyAudio.playPegClick();
+    this.callbacks.onUpdateSettings(this.settings);
+    this.render();
+  }
+
+  private handleResetClick(): void {
+    if (!this.resetConfirming) {
+      this.resetConfirming = true;
+      foleyAudio.playWoodKnock(2);
+      this.resetConfirmTimer = window.setTimeout(() => {
+        this.resetConfirming = false;
+        this.resetConfirmTimer = null;
+        if (this.settingsOpen) this.render();
+      }, 3000);
+      this.render();
+      return;
+    }
+
+    this.clearResetConfirm();
     this.playerCount = 2;
     foleyAudio.setMuted(false);
     this.settings = { ...this.callbacks.onResetAll() };
@@ -124,7 +161,7 @@ export class SignpostUI {
 
   private render(): void {
     const muted = foleyAudio.isMuted();
-    const { heatsTotal, fillBots, chaosMode } = this.settings;
+    const { heatsTotal, fillBots, chaosMode, cooldownEnabled } = this.settings;
 
     const playerButtonsHtml = PLAYER_OPTIONS.map((opt) => {
       const selected = this.playerCount === opt.count;
@@ -291,14 +328,43 @@ export class SignpostUI {
                 </button>
               </div>
 
-              <div class="settings-row settings-row--full">
+              <div class="settings-row">
+                <span class="settings-label">
+                  ${renderPixelTextSvg('COOLDOWN', { fill: PALETTE.creamMid, scale: 2, letterSpacing: 1 })}
+                  <span class="sr-only">COOLDOWN</span>
+                </span>
+                <button
+                  type="button"
+                  id="btn-settings-cooldown"
+                  class="wood-chip-btn${cooldownEnabled ? ' is-on' : ' is-off'}"
+                  aria-pressed="${cooldownEnabled ? 'true' : 'false'}"
+                >
+                  ${renderPixelTextSvg(cooldownEnabled ? 'ON' : 'OFF', {
+                    fill: cooldownEnabled ? PALETTE.creamLight : PALETTE.creamDark,
+                    scale: 2,
+                    letterSpacing: 1,
+                  })}
+                  <span class="sr-only">${cooldownEnabled ? 'ON' : 'OFF'}</span>
+                </button>
+              </div>
+
+              <div class="settings-row">
                 <span class="settings-label">
                   ${renderPixelTextSvg('RESET', { fill: PALETTE.creamMid, scale: 2, letterSpacing: 1 })}
                   <span class="sr-only">RESET</span>
                 </span>
-                <button type="button" id="btn-settings-reset" class="wood-chip-btn wood-chip-btn--danger">
-                  ${renderPixelTextSvg('RESET', { fill: PALETTE.creamLight, scale: 2, letterSpacing: 1 })}
-                  <span class="sr-only">RESET</span>
+                <button
+                  type="button"
+                  id="btn-settings-reset"
+                  class="wood-chip-btn wood-chip-btn--danger${this.resetConfirming ? ' is-confirming' : ''}"
+                  aria-label="${this.resetConfirming ? 'Confirm Reset' : 'Reset'}"
+                >
+                  ${renderPixelTextSvg(this.resetConfirming ? 'SURE?' : 'RESET', {
+                    fill: this.resetConfirming ? PALETTE.bootYellowLight : PALETTE.creamLight,
+                    scale: 2,
+                    letterSpacing: 1,
+                  })}
+                  <span class="sr-only">${this.resetConfirming ? 'SURE?' : 'RESET'}</span>
                 </button>
               </div>
             </div>
@@ -331,7 +397,8 @@ export class SignpostUI {
     this.root.querySelector('#btn-settings-heats')?.addEventListener('click', () => this.cycleHeats());
     this.root.querySelector('#btn-settings-bots')?.addEventListener('click', () => this.toggleFillBots());
     this.root.querySelector('#btn-settings-chaos')?.addEventListener('click', () => this.toggleChaos());
-    this.root.querySelector('#btn-settings-reset')?.addEventListener('click', () => this.resetPreferences());
+    this.root.querySelector('#btn-settings-cooldown')?.addEventListener('click', () => this.toggleCooldown());
+    this.root.querySelector('#btn-settings-reset')?.addEventListener('click', () => this.handleResetClick());
 
     this.root.querySelector('#settings-overlay')?.addEventListener('click', (e) => {
       if (e.target === e.currentTarget) {
@@ -341,6 +408,7 @@ export class SignpostUI {
   }
 
   public destroy(): void {
+    this.clearResetConfirm();
     window.removeEventListener('keydown', this.onKeyDown);
     this.root.innerHTML = '';
   }

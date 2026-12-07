@@ -1,6 +1,7 @@
 import {
   Application,
   Container,
+  Graphics,
   Sprite,
   Texture,
   TextureStyle,
@@ -44,6 +45,7 @@ export interface RaceHudSnapshot {
   readonly seed: number;
   readonly elapsedSec: number;
   readonly cameraMode: CameraFocusMode;
+  readonly speedMultiplier: 1 | 2;
   readonly pigs: readonly RaceHudPigSnapshot[];
   readonly results: readonly RaceResultEntry[];
 }
@@ -68,6 +70,15 @@ interface RaceParticle {
   maxLife: number;
 }
 
+interface WindStreakVisual {
+  readonly sprite: Sprite;
+  readonly startX: number;
+  readonly endX: number;
+  readonly baseY: number;
+  readonly speed: number;
+  offsetX: number;
+}
+
 function buildColorPipTexture(fillHex: string, lightHex: string): Texture {
   const buf = new PixelBuffer(9, 7);
   buf.fillRect(2, 1, 5, 2, fillHex);
@@ -89,8 +100,9 @@ export interface RaceSceneOptions {
 
 /**
  * PixiJS v8 Side-View Physics Race Renderer driven by deterministic 60Hz RaceSimulation.
- * Renders custom Move+Item pig sprites, dropped Oil puddles, rising Flame thermal columns,
- * unfolding cloth Glider wings, and chunky pixel particles with low-pass Foley SFX.
+ * Renders 8x12 gear pig sprites, Overpass roofs, spinning Windmills + upper-air wind streaks,
+ * shallow Streams, burning Oil puddles, Flame thermals, Horn shockwaves, Magnet arcs,
+ * 1x/2x speed toggle, and Photo Finish 0.35x slow-mo + 2-frame warm flash.
  */
 export class RaceScene {
   private readonly host: HTMLElement;
@@ -111,7 +123,12 @@ export class RaceScene {
   private worldContainer = new Container();
   private oilLayer = new Container();
   private thermalLayer = new Container();
+  private shockwaveLayer = new Container();
+  private magnetGraphics = new Graphics();
   private particleLayer = new Container();
+  private windStreaks: WindStreakVisual[] = [];
+  private windmillRotors: Sprite[] = [];
+  private photoFlashOverlay = new Graphics();
 
   private clouds: Array<{ sprite: Sprite; baseX: number; y: number; speed: number }> = [];
   private semaphoreSprite: Sprite | null = null;
@@ -120,6 +137,7 @@ export class RaceScene {
   private pigVisuals: PigVisual[] = [];
   private oilSprites = new Map<number, Sprite>();
   private thermalSprites = new Map<number, Sprite>();
+  private shockwaveSprites = new Map<number, Sprite>();
   private particles: RaceParticle[] = [];
 
   private logicalW = 480;
@@ -128,6 +146,9 @@ export class RaceScene {
   private worldClock = 0;
   private hudEmitAccum = 0;
   private lastPhase: RacePhase = 'countdown';
+  private speedMultiplier: 1 | 2 = 1;
+  private photoFinishSlowTimer = 0;
+  private photoFlashFrames = 0;
 
   constructor(host: HTMLElement, options: RaceSceneOptions) {
     this.host = host;
@@ -190,6 +211,12 @@ export class RaceScene {
     const next = this.camera.cycleMode(this.sim.pigs.length);
     this.emitHudSnapshot();
     return next;
+  }
+
+  public toggleSpeedMultiplier(): 1 | 2 {
+    this.speedMultiplier = this.speedMultiplier === 1 ? 2 : 1;
+    this.emitHudSnapshot();
+    return this.speedMultiplier;
   }
 
   private buildVisualWorld(): void {
@@ -283,6 +310,42 @@ export class RaceScene {
       }
     }
 
+    // Windmill towers & spinning blades + upper-air wind streaks for WIND zones!
+    this.windmillRotors = [];
+    this.windStreaks = [];
+    const windLayer = new Container();
+    for (const wz of this.sim.track.windZones) {
+      const tower = new Sprite(env.windmillTower);
+      tower.anchor.set(0.5, 1);
+      tower.position.set(Math.round(wz.windmillX), Math.round(wz.groundY) + 2);
+      propLayer.addChild(tower);
+
+      const blades = new Sprite(env.windmillBlades);
+      blades.anchor.set(0.5, 0.5);
+      blades.position.set(Math.round(wz.windmillX), Math.round(wz.groundY - 76));
+      propLayer.addChild(blades);
+      this.windmillRotors.push(blades);
+
+      // 6 animated upper-air horizontal pixel wind streaks per WIND zone
+      const span = Math.max(80, wz.endX - wz.startX);
+      for (let s = 0; s < 6; s++) {
+        const streak = new Sprite(env.windStreak);
+        streak.anchor.set(0.5, 0.5);
+        const offsetX = (s / 6) * span;
+        const baseY = wz.groundY - 26 - (s % 3) * 24;
+        streak.position.set(wz.startX + offsetX, baseY);
+        windLayer.addChild(streak);
+        this.windStreaks.push({
+          sprite: streak,
+          startX: wz.startX,
+          endX: wz.endX,
+          baseY,
+          speed: 130 + (s % 3) * 32,
+          offsetX,
+        });
+      }
+    }
+
     for (const bump of this.sim.track.woodBumps) {
       const sp = new Sprite(env.woodBump);
       sp.anchor.set(0.5, 0.72);
@@ -317,6 +380,16 @@ export class RaceScene {
 
     this.oilLayer = new Container();
     this.thermalLayer = new Container();
+    this.shockwaveLayer = new Container();
+    this.magnetGraphics = new Graphics();
+
+    // Foreground Overpass barn roofs (rendered right above/around pigs so pigs visibly run underneath!)
+    const overpassLayer = new Container();
+    for (const op of env.overpasses) {
+      const sp = new Sprite(op.texture);
+      sp.position.set(op.x, op.y);
+      overpassLayer.addChild(sp);
+    }
 
     const pigLayer = new Container();
     this.pigVisuals = [];
@@ -334,10 +407,10 @@ export class RaceScene {
       sprite.anchor.set(0.5, 0.56);
 
       let rocketFlame: Sprite | null = null;
-      if (pig.loadout.moveId === 'rocket') {
+      if (pig.loadout.moveId === 'rocket' || pig.loadout.itemId === 'chili') {
         rocketFlame = new Sprite(fx.rocketFlameFrames[0]!);
         rocketFlame.anchor.set(1, 0.5);
-        rocketFlame.position.set(-10, -5);
+        rocketFlame.position.set(-10, -4);
         rocketFlame.visible = false;
         container.addChild(rocketFlame);
       }
@@ -372,9 +445,18 @@ export class RaceScene {
       this.thermalLayer,
       hayLayer,
       pigLayer,
+      overpassLayer,
+      windLayer,
+      this.shockwaveLayer,
+      this.magnetGraphics,
       gateSprite,
       this.particleLayer,
     );
+
+    // 2-frame warm white Photo Finish flash overlay in screen space
+    this.photoFlashOverlay = new Graphics();
+    this.photoFlashOverlay.visible = false;
+    this.app.stage.addChild(this.photoFlashOverlay);
   }
 
   public handleResize(): void {
@@ -407,13 +489,32 @@ export class RaceScene {
     if (this.midHills) {
       this.midHills.width = this.logicalW + 4;
     }
+    this.photoFlashOverlay.clear();
+    this.photoFlashOverlay.rect(0, 0, this.logicalW, this.logicalH).fill({ color: 0xf7e8c8, alpha: 0.65 });
   }
 
   private onTick(dtMs: number): void {
-    const dtSec = dtMs / 1000;
+    const realDtSec = dtMs / 1000;
+
+    // Photo Finish smooth 0.35x slow-motion for 0.6s real time + 2-frame warm camera flash!
+    let timeScale: number = this.speedMultiplier;
+    if (this.photoFinishSlowTimer > 0) {
+      this.photoFinishSlowTimer = Math.max(0, this.photoFinishSlowTimer - realDtSec);
+      timeScale = 0.35;
+    }
+
+    if (this.photoFlashFrames > 0) {
+      this.photoFlashOverlay.visible = true;
+      this.photoFlashFrames -= 1;
+    } else {
+      this.photoFlashOverlay.visible = false;
+    }
+
+    const scaledMs = dtMs * timeScale;
+    const dtSec = scaledMs / 1000;
     this.worldClock += dtSec;
 
-    this.sim.update(dtMs);
+    this.sim.update(scaledMs);
 
     const events = this.sim.drainEvents();
     for (const ev of events) {
@@ -421,7 +522,7 @@ export class RaceScene {
     }
 
     const cam = this.camera.update(
-      dtSec,
+      realDtSec,
       this.sim.pigs,
       this.logicalW,
       this.logicalH,
@@ -449,6 +550,16 @@ export class RaceScene {
       c.sprite.position.set(Math.round(wrappedX), Math.round(c.y));
     }
 
+    for (const rotor of this.windmillRotors) {
+      rotor.rotation -= dtSec * 2.6;
+    }
+    for (const ws of this.windStreaks) {
+      const span = Math.max(80, ws.endX - ws.startX);
+      ws.offsetX -= ws.speed * dtSec;
+      if (ws.offsetX < 0) ws.offsetX += span;
+      ws.sprite.position.set(Math.round(ws.startX + ws.offsetX), Math.round(ws.baseY));
+    }
+
     this.worldContainer.scale.set(cam.zoom);
     const viewCenterX = this.logicalW * 0.5;
     const viewCenterY = this.isPortrait ? this.logicalH * 0.56 : this.logicalH * 0.54;
@@ -474,10 +585,9 @@ export class RaceScene {
       sp.rotation = hay.body.angle;
     }
 
-    // Sync visible Oil Puddles & Flame Thermal Updraft Columns
     this.syncWorldPhenomena();
 
-    // Sync 4 animated racing pigs + active gear states (Rocket flame, Open Glider, Coil snap)
+    // Sync animated pigs + active gear states
     if (this.fxArt) {
       for (let i = 0; i < this.sim.pigs.length; i++) {
         const pig = this.sim.pigs[i]!;
@@ -486,9 +596,10 @@ export class RaceScene {
         vis.container.position.set(pig.body.position.x, pig.body.position.y);
         vis.container.rotation = pig.body.angle;
 
+        const pipLift = pig.gliderOpen || (pig.loadout.itemId === 'balloon' && pig.balloonActive) ? 26 : 19;
         vis.pip.position.set(
           Math.round(pig.body.position.x),
-          Math.round(pig.body.position.y - (pig.gliderOpen ? 26 : 19)),
+          Math.round(pig.body.position.y - pipLift),
         );
 
         const speed = Math.abs(pig.body.velocity.x);
@@ -504,7 +615,12 @@ export class RaceScene {
           vis.sprite.texture = vis.textures.gliderFrames[vis.frameIdx % 2]!;
         } else if (pig.coilSnap > 0.25) {
           vis.sprite.texture = vis.textures.coilSnapFrame;
-        } else if (pig.loadout.moveId === 'spring' && pig.hopStretch > 0.2) {
+        } else if (pig.burrowing || (pig.loadout.itemId === 'balloon' && !pig.balloonActive)) {
+          vis.sprite.texture = vis.textures.altFrames[vis.frameIdx % 2]!;
+        } else if (
+          (pig.loadout.moveId === 'spring' || pig.loadout.moveId === 'pogo' || pig.loadout.moveId === 'flap') &&
+          pig.hopStretch > 0.2
+        ) {
           vis.sprite.texture = vis.textures.leapFrame;
         } else {
           vis.sprite.texture = vis.textures.baseFrames[vis.frameIdx]!;
@@ -512,7 +628,9 @@ export class RaceScene {
 
         if (vis.rocketFlame) {
           const boosting =
-            pig.burstRemaining > 0 && this.sim.phase === 'racing' && !pig.finished;
+            (pig.burstRemaining > 0 || pig.chiliActive) &&
+            this.sim.phase === 'racing' &&
+            !pig.finished;
           vis.rocketFlame.visible = boosting;
           if (boosting) {
             const flameIdx =
@@ -525,7 +643,7 @@ export class RaceScene {
               const sin = Math.sin(pig.body.angle);
               const px = pig.body.position.x - cos * 14 + sin * 4;
               const py = pig.body.position.y - sin * 14 - cos * 4;
-              this.spawnParticles(px, py, 'smoke', 1, -28, -8);
+              this.spawnParticles(px, py, pig.chiliActive ? 'chili' : 'smoke', 1, -28, -8);
               if (Math.random() < 0.6) {
                 this.spawnParticles(px, py, 'spark', 1, -40, 0);
               }
@@ -537,7 +655,7 @@ export class RaceScene {
 
     this.updateParticles(dtSec);
 
-    this.hudEmitAccum += dtSec;
+    this.hudEmitAccum += realDtSec;
     if (this.hudEmitAccum >= 0.05 || this.sim.phase !== this.lastPhase) {
       this.hudEmitAccum = 0;
       this.lastPhase = this.sim.phase;
@@ -548,19 +666,21 @@ export class RaceScene {
   private syncWorldPhenomena(): void {
     if (!this.fxArt) return;
 
-    // 1) Dropped dark glossy Oil puddles on track surface
+    // 1) Dropped Oil puddles (and burning oil flames!)
     const activeOilIds = new Set<number>();
+    const burnFrame = Math.floor(this.worldClock * 12) % this.fxArt.burningOilFrames.length;
     for (const p of this.sim.oilPuddles) {
       activeOilIds.add(p.id);
       let sp = this.oilSprites.get(p.id);
       if (!sp) {
         sp = new Sprite(this.fxArt.oilPuddle);
-        sp.anchor.set(0.5, 0.55);
+        sp.anchor.set(0.5, 0.72);
         sp.position.set(Math.round(p.x), Math.round(p.y));
         sp.rotation = p.slopeRad;
         this.oilLayer.addChild(sp);
         this.oilSprites.set(p.id, sp);
       }
+      sp.texture = p.burning ? this.fxArt.burningOilFrames[burnFrame]! : this.fxArt.oilPuddle;
       sp.alpha = Math.min(1, p.life / 1.5);
     }
     for (const [id, sp] of this.oilSprites.entries()) {
@@ -571,7 +691,7 @@ export class RaceScene {
       }
     }
 
-    // 2) Rising warm Flame thermal columns
+    // 2) Rising Flame thermal columns
     const activeThermalIds = new Set<number>();
     const thermalFrame =
       Math.floor(this.worldClock * 10) % this.fxArt.thermalColumnFrames.length;
@@ -599,6 +719,45 @@ export class RaceScene {
         this.thermalSprites.delete(id);
       }
     }
+
+    // 3) Horn expanding pixel shockwave rings
+    const activeSwIds = new Set<number>();
+    for (const sw of this.sim.shockwaves) {
+      activeSwIds.add(sw.id);
+      let sp = this.shockwaveSprites.get(sw.id);
+      if (!sp) {
+        sp = new Sprite(this.fxArt.shockwaveRing);
+        sp.anchor.set(0.5, 0.5);
+        this.shockwaveLayer.addChild(sp);
+        this.shockwaveSprites.set(sw.id, sp);
+      }
+      const prog = Math.max(0.1, Math.min(1, sw.age / sw.maxLife));
+      const dia = Math.round(sw.maxRadius * 2 * prog);
+      sp.position.set(Math.round(sw.x), Math.round(sw.y));
+      sp.width = dia;
+      sp.height = dia;
+      sp.alpha = (1 - prog) * 0.9;
+    }
+    for (const [id, sp] of this.shockwaveSprites.entries()) {
+      if (!activeSwIds.has(id)) {
+        this.shockwaveLayer.removeChild(sp);
+        sp.destroy();
+        this.shockwaveSprites.delete(id);
+      }
+    }
+
+    // 4) Magnet pixel spark arcs between horseshoe magnet pigs and targets
+    this.magnetGraphics.clear();
+    for (const link of this.sim.magnetLinks) {
+      const steps = 6;
+      for (let s = 0; s < steps; s++) {
+        const t = (s + 0.5) / steps;
+        const jitter = ((s + Math.floor(this.worldClock * 18)) % 2 === 0 ? -2 : 2);
+        const px = Math.round(link.fromX + (link.toX - link.fromX) * t);
+        const py = Math.round(link.fromY + (link.toY - link.fromY) * t + jitter);
+        this.magnetGraphics.rect(px - 1, py - 1, 3, 2).fill({ color: 0x76a4bd });
+      }
+    }
   }
 
   private handleRaceEvent(ev: RaceEvent): void {
@@ -613,6 +772,10 @@ export class RaceScene {
       case 'mud_splash':
         foleyAudio.playMudSquelch(ev.intensity ?? 0.8);
         this.spawnParticles(ev.x, ev.y, 'mud', 4, -18, -42);
+        break;
+      case 'water_splash':
+        foleyAudio.playWaterSplash(ev.intensity ?? 0.8);
+        this.spawnParticles(ev.x, ev.y, 'water', 5, -16, -46);
         break;
       case 'ramp_clack':
         foleyAudio.playWoodRampClack(ev.intensity ?? 0.8);
@@ -636,6 +799,15 @@ export class RaceScene {
         foleyAudio.playSpringBoing();
         this.spawnParticles(ev.x, ev.y, 'dust', 4, -12, -16);
         break;
+      case 'burrow_dig':
+        foleyAudio.playBurrowDig();
+        this.spawnParticles(ev.x, ev.y, 'mud', 4, -14, -36);
+        break;
+      case 'overpass_bonk':
+        foleyAudio.playOverpassBonk();
+        this.spawnParticles(ev.x, ev.y, 'dust', 5, -12, 10);
+        this.spawnParticles(ev.x, ev.y, 'spark', 4, -16, 4);
+        break;
       case 'landing_thud':
         foleyAudio.playPigBump((ev.intensity ?? 0.6) * 0.75);
         this.spawnParticles(ev.x, ev.y, 'dust', 4, 0, -20);
@@ -646,6 +818,10 @@ export class RaceScene {
       case 'oil_drop':
         foleyAudio.playOilDrip();
         this.spawnParticles(ev.x, ev.y, 'oil', 3, -10, -18);
+        break;
+      case 'oil_ignite':
+        foleyAudio.playFlamePuff();
+        this.spawnParticles(ev.x, ev.y, 'ember', 6, 0, -48);
         break;
       case 'oil_slip':
         foleyAudio.playOilDrip();
@@ -667,7 +843,6 @@ export class RaceScene {
         break;
       case 'glider_thermal':
         foleyAudio.playGliderWhoosh();
-        this.spawnParticles(ev.x, ev.y + 6, 'ember', 4, -14, -46);
         this.spawnParticles(ev.x, ev.y + 6, 'dust', 3, -18, -24);
         break;
       case 'bumper_ram':
@@ -678,6 +853,36 @@ export class RaceScene {
         foleyAudio.playCoilSnap();
         this.spawnParticles(ev.x, ev.y, 'spark', 5, -24, -26);
         this.spawnParticles(ev.x, ev.y, 'dust', 4, -20, -18);
+        break;
+      case 'magnet_tug':
+        foleyAudio.playMagnetHum();
+        this.spawnParticles(ev.x, ev.y, 'magnet', 3, 24, -8);
+        break;
+      case 'chili_ignite':
+        foleyAudio.playFlamePuff();
+        this.spawnParticles(ev.x, ev.y, 'chili', 4, -22, -28);
+        break;
+      case 'horn_blast':
+        foleyAudio.playFoghorn();
+        this.spawnParticles(ev.x, ev.y, 'dust', 5, 18, -18);
+        break;
+      case 'fan_gust':
+        foleyAudio.playGliderWhoosh();
+        this.spawnParticles(ev.x, ev.y, 'dust', 4, -46, -6);
+        break;
+      case 'anchor_snag':
+        foleyAudio.playBumperClang(0.65);
+        this.spawnParticles(ev.x, ev.y, 'spark', 4, -14, -22);
+        break;
+      case 'balloon_pop':
+        foleyAudio.playBalloonPop();
+        this.spawnParticles(ev.x, ev.y, 'chili', 6, 0, -38);
+        this.spawnParticles(ev.x, ev.y, 'smoke', 4, 0, -22);
+        break;
+      case 'photo_finish':
+        this.photoFinishSlowTimer = 0.6;
+        this.photoFlashFrames = 2;
+        foleyAudio.playPhotoShutter();
         break;
       case 'pig_finish':
         if (ev.placement === 1) {
@@ -706,14 +911,14 @@ export class RaceScene {
     const tex = this.fxArt.particles[kind];
 
     for (let i = 0; i < count; i++) {
-      if (this.particles.length >= 120) break;
+      if (this.particles.length >= 140) break;
       const sp = new Sprite(tex);
       sp.anchor.set(0.5);
       sp.position.set(x + (Math.random() - 0.5) * 6, y + (Math.random() - 0.5) * 4);
       this.particleLayer.addChild(sp);
 
-      const rising = kind === 'smoke' || kind === 'ember';
-      const maxLife = kind === 'smoke' || kind === 'ember' ? 0.45 : kind === 'spark' ? 0.3 : 0.55;
+      const rising = kind === 'smoke' || kind === 'ember' || kind === 'chili';
+      const maxLife = rising ? 0.45 : kind === 'spark' || kind === 'magnet' ? 0.3 : 0.55;
       this.particles.push({
         sprite: sp,
         vx: baseVx + (Math.random() - 0.5) * 34,
@@ -761,6 +966,7 @@ export class RaceScene {
       seed: this.sim.track.seed,
       elapsedSec: this.sim.raceElapsedSec,
       cameraMode: this.camera.mode,
+      speedMultiplier: this.speedMultiplier,
       pigs,
       results: this.sim.results,
     });
@@ -781,6 +987,7 @@ export class RaceScene {
       vis.textures.leapFrame.destroy(true);
       vis.textures.gliderFrames.forEach((t) => t.destroy(true));
       vis.textures.coilSnapFrame.destroy(true);
+      vis.textures.altFrames.forEach((t) => t.destroy(true));
     }
     this.pigVisuals = [];
 
@@ -797,6 +1004,10 @@ export class RaceScene {
       this.envArt.woodBump.destroy(true);
       this.envArt.oilBarrel.destroy(true);
       this.envArt.mudSign.destroy(true);
+      this.envArt.windmillTower.destroy(true);
+      this.envArt.windmillBlades.destroy(true);
+      this.envArt.windStreak.destroy(true);
+      this.envArt.overpasses.forEach((o) => o.texture.destroy(true));
       this.envArt.terrainChunks.forEach((c) => c.texture.destroy(true));
       this.envArt = null;
     }
@@ -804,7 +1015,9 @@ export class RaceScene {
     if (this.fxArt) {
       this.fxArt.rocketFlameFrames.forEach((t) => t.destroy(true));
       this.fxArt.oilPuddle.destroy(true);
+      this.fxArt.burningOilFrames.forEach((t) => t.destroy(true));
       this.fxArt.thermalColumnFrames.forEach((t) => t.destroy(true));
+      this.fxArt.shockwaveRing.destroy(true);
       Object.values(this.fxArt.particles).forEach((t) => t.destroy(true));
       this.fxArt = null;
     }

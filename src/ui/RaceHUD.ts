@@ -1,5 +1,10 @@
 import { foleyAudio } from '../audio/foley';
-import { HEAT_POINTS_BY_PLACE, type CupRacerState } from '../game/matchState';
+import {
+  computePodiumBadges,
+  HEAT_POINTS_BY_PLACE,
+  sortCupStandings,
+  type CupRacerState,
+} from '../game/matchState';
 import { PALETTE } from '../palette';
 import type { CameraFocusMode } from '../race/RaceCamera';
 import type { RaceResultEntry } from '../race/RaceSimulation';
@@ -21,10 +26,11 @@ const SLOT_PIG_ICONS: readonly PixelIconName[] = [
 
 const ORDINALS = ['1ST', '2ND', '3RD', '4TH'] as const;
 
-export interface RaceHudCallbacks {
+export interface RaceHUDCallbacks {
   readonly onFocusCamera: (mode: CameraFocusMode) => void;
   readonly onCycleCamera: () => void;
-  readonly onRestartSameSeed: () => void;
+  readonly onToggleSpeed: () => 1 | 2;
+  readonly onRebuildSolo: () => void;
   readonly onHeatCompleted: (results: readonly RaceResultEntry[]) => void;
   readonly onNextHeat: () => void;
   readonly onRematch: () => void;
@@ -32,41 +38,50 @@ export interface RaceHudCallbacks {
 }
 
 /**
- * Minimal diegetic Race HUD + HEAT_RESULTS + CUP_PODIUM boards:
- * - Supports 2–4 custom-named racers with cumulative Cup points (4/3/2/1 per heat)
- * - Top wooden progress rail (Barn -> sliding pig pins -> Flag) + custom name roster chips
- * - Top-right 48x48px+ wooden peg controls (Sound, Camera, Restart, Menu)
+ * Diegetic Rustic Wooden Race HUD, Heat Results Board, and Cup Podium (Milestone 4):
+ * - Clickable top-left pig roster buttons lock camera onto that pig (re-click -> PACK)
+ * - 1X / 2X fast-forward speed toggle peg
+ * - REBUILD peg (1P only; hidden in 2P-4P to prevent cheating)
+ * - 2-tap inline SURE? confirmation (3s) on mid-race MENU/EXIT
+ * - Honest DNF • XX% display for unfinished pigs
+ * - Cup Podium with explicit tie-breaker order, heat-by-heat rank strip, champ build icons, & stat badges
  */
 export class RaceHUD {
   private readonly root: HTMLElement;
   private readonly roster: readonly CupRacerState[];
   private readonly heatIndex: number;
   private readonly heatsTotal: number;
-  private readonly callbacks: RaceHudCallbacks;
+  private readonly isSoloMode: boolean;
+  private readonly callbacks: RaceHUDCallbacks;
 
   private pinButtons: HTMLButtonElement[] = [];
-  private rosterTags: HTMLElement[] = [];
+  private rosterButtons: HTMLButtonElement[] = [];
   private soundBtn: HTMLButtonElement | null = null;
+  private speedBtn: HTMLButtonElement | null = null;
+  private menuBtn: HTMLButtonElement | null = null;
   private camBadgeEl: HTMLElement | null = null;
   private resultsHost: HTMLElement | null = null;
-
   private currentCameraMode: CameraFocusMode = 'pack';
   private resultsRendered = false;
   private podiumShown = false;
+  private menuConfirming = false;
+  private menuConfirmTimer: number | null = null;
 
   constructor(
     root: HTMLElement,
     roster: readonly CupRacerState[],
     heatIndex: number,
     heatsTotal: number,
-    callbacks: RaceHudCallbacks,
+    isSoloMode: boolean,
+    callbacks: RaceHUDCallbacks,
   ) {
     this.root = root;
     this.roster = roster;
     this.heatIndex = heatIndex;
     this.heatsTotal = heatsTotal;
+    this.isSoloMode = isSoloMode;
     this.callbacks = callbacks;
-    this.mountBaseMarkup();
+    this.renderHud();
     window.addEventListener('keydown', this.onKeyDown);
   }
 
@@ -74,16 +89,29 @@ export class RaceHUD {
     if (e.key === 'c' || e.key === 'C') {
       foleyAudio.playPegClick();
       this.callbacks.onCycleCamera();
-    } else if (e.key === 'r' || e.key === 'R') {
-      foleyAudio.playBoardThud();
-      this.callbacks.onRestartSameSeed();
-    } else if (e.key === 'Escape') {
+    } else if (e.key === 'f' || e.key === 'F') {
+      foleyAudio.playPegClick();
+      const mult = this.callbacks.onToggleSpeed();
+      this.syncSpeedButton(mult);
+    } else if (e.key === 'm' || e.key === 'M') {
+      const muted = foleyAudio.toggleMute();
+      this.syncSoundButton(muted);
+    } else if (e.key === 'Escape' && this.resultsRendered) {
       foleyAudio.playBoardThud();
       this.callbacks.onReturnMenu();
     }
   };
 
-  private mountBaseMarkup(): void {
+  private clearMenuConfirm(): void {
+    this.menuConfirming = false;
+    if (this.menuConfirmTimer !== null) {
+      window.clearTimeout(this.menuConfirmTimer);
+      this.menuConfirmTimer = null;
+    }
+    this.syncMenuButton();
+  }
+
+  private renderHud(): void {
     const muted = foleyAudio.isMuted();
 
     const pinsHtml = this.roster
@@ -92,15 +120,15 @@ export class RaceHUD {
         return `
           <button
             type="button"
-            id="pin-pig-${idx}"
             class="rail-pin-btn"
+            id="btn-pin-${idx}"
             data-pig="${idx}"
+            style="left: 0%;"
             aria-label="Focus ${racer.name}"
             title="Focus ${racer.name}"
-            style="left: 0%;"
           >
             <span class="rail-pin-frame" style="background-color: ${racer.accentHex};">
-              ${renderPixelIconSvg(icon, 18)}
+              ${renderPixelIconSvg(icon, 20)}
             </span>
           </button>
         `;
@@ -110,10 +138,14 @@ export class RaceHUD {
     const rosterHtml = this.roster
       .map(
         (racer, idx) => `
-          <span
-            class="roster-chip${racer.isHuman ? ' is-human' : ''}"
+          <button
+            type="button"
+            class="roster-chip-btn${racer.isHuman ? ' is-human' : ''}"
+            id="btn-roster-cam-${idx}"
             data-roster-pig="${idx}"
-            aria-label="${racer.name}"
+            aria-pressed="false"
+            aria-label="Follow ${racer.name}"
+            title="Follow ${racer.name}"
           >
             <span class="roster-swatch" style="background-color: ${racer.accentHex};"></span>
             ${renderPixelTextSvg(racer.name, {
@@ -121,15 +153,29 @@ export class RaceHUD {
               scale: 1,
               letterSpacing: 1,
             })}
-          </span>
+          </button>
         `,
       )
       .join('');
 
+    const rebuildBtnHtml = this.isSoloMode
+      ? `
+        <button
+          type="button"
+          id="btn-race-rebuild"
+          class="wood-peg-btn"
+          aria-label="Rebuild"
+          title="Rebuild"
+        >
+          ${renderBarnIconSvg('rebuild', 24)}
+        </button>
+      `
+      : '';
+
     this.root.innerHTML = `
-      <div class="race-hud-top">
+      <div class="race-hud-top" aria-label="Race HUD">
         <div class="race-rail-cluster">
-          <div class="progress-rail" role="region" aria-label="Race Progress">
+          <div class="progress-rail" role="group" aria-label="Race Progress">
             <span class="rail-cap rail-cap--left" aria-hidden="true">
               ${renderPixelIconSvg('barn', 22)}
             </span>
@@ -144,12 +190,23 @@ export class RaceHUD {
             </span>
           </div>
 
-          <div class="roster-strip" aria-label="Racers">
+          <div class="roster-strip" role="group" aria-label="Camera Focus Roster">
             ${rosterHtml}
           </div>
         </div>
 
         <div class="race-pegs" role="toolbar" aria-label="Race Controls">
+          <button
+            type="button"
+            id="btn-race-speed"
+            class="wood-peg-btn wood-peg-btn--speed"
+            aria-pressed="false"
+            aria-label="Speed 1x"
+            title="Toggle 2x Speed"
+          >
+            ${renderPixelTextSvg('1X', { fill: PALETTE.creamLight, scale: 2, letterSpacing: 1 })}
+          </button>
+
           <button
             type="button"
             id="btn-race-sound"
@@ -158,7 +215,7 @@ export class RaceHUD {
             aria-label="${muted ? 'Sound Off' : 'Sound On'}"
             title="${muted ? 'Sound Off' : 'Sound On'}"
           >
-            ${renderPixelIconSvg(muted ? 'sound-off' : 'sound-on', 26)}
+            ${renderPixelIconSvg(muted ? 'sound-off' : 'sound-on', 24)}
           </button>
 
           <button
@@ -168,28 +225,20 @@ export class RaceHUD {
             aria-label="Camera Focus"
             title="Camera Focus"
           >
-            ${renderPixelIconSvg('camera', 26)}
+            ${renderPixelIconSvg('camera', 24)}
             <span class="cam-pip" id="cam-mode-pip" aria-hidden="true"></span>
           </button>
 
-          <button
-            type="button"
-            id="btn-race-restart"
-            class="wood-peg-btn"
-            aria-label="Restart"
-            title="Restart"
-          >
-            ${renderPixelIconSvg('restart', 26)}
-          </button>
+          ${rebuildBtnHtml}
 
           <button
             type="button"
             id="btn-race-menu"
-            class="wood-peg-btn"
-            aria-label="Menu"
-            title="Menu"
+            class="wood-peg-btn wood-peg-btn--exit"
+            aria-label="Exit to Menu"
+            title="Exit to Menu"
           >
-            ${renderPixelIconSvg('back', 26)}
+            ${renderPixelIconSvg('back', 24)}
           </button>
         </div>
       </div>
@@ -198,19 +247,36 @@ export class RaceHUD {
     `;
 
     this.pinButtons = Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-pig]'));
-    this.rosterTags = Array.from(this.root.querySelectorAll<HTMLElement>('[data-roster-pig]'));
+    this.rosterButtons = Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-roster-pig]'));
     this.soundBtn = this.root.querySelector<HTMLButtonElement>('#btn-race-sound');
+    this.speedBtn = this.root.querySelector<HTMLButtonElement>('#btn-race-speed');
+    this.menuBtn = this.root.querySelector<HTMLButtonElement>('#btn-race-menu');
     this.camBadgeEl = this.root.querySelector<HTMLElement>('#cam-mode-pip');
     this.resultsHost = this.root.querySelector<HTMLElement>('#race-results-host');
 
+    const toggleFocusPig = (idx: 0 | 1 | 2 | 3): void => {
+      foleyAudio.playPegClick();
+      const nextMode: CameraFocusMode = this.currentCameraMode === idx ? 'pack' : idx;
+      this.callbacks.onFocusCamera(nextMode);
+    };
+
     for (const pin of this.pinButtons) {
       pin.addEventListener('click', () => {
-        const idx = Number(pin.dataset.pig) as 0 | 1 | 2 | 3;
-        foleyAudio.playPegClick();
-        const nextMode: CameraFocusMode = this.currentCameraMode === idx ? 'pack' : idx;
-        this.callbacks.onFocusCamera(nextMode);
+        toggleFocusPig(Number(pin.dataset.pig) as 0 | 1 | 2 | 3);
       });
     }
+
+    for (const chip of this.rosterButtons) {
+      chip.addEventListener('click', () => {
+        toggleFocusPig(Number(chip.dataset.rosterPig) as 0 | 1 | 2 | 3);
+      });
+    }
+
+    this.speedBtn?.addEventListener('click', () => {
+      foleyAudio.playPegClick();
+      const mult = this.callbacks.onToggleSpeed();
+      this.syncSpeedButton(mult);
+    });
 
     this.soundBtn?.addEventListener('click', () => {
       const nowMuted = foleyAudio.toggleMute();
@@ -222,15 +288,52 @@ export class RaceHUD {
       this.callbacks.onCycleCamera();
     });
 
-    this.root.querySelector('#btn-race-restart')?.addEventListener('click', () => {
+    this.root.querySelector('#btn-race-rebuild')?.addEventListener('click', () => {
       foleyAudio.playBoardThud();
-      this.callbacks.onRestartSameSeed();
+      this.callbacks.onRebuildSolo();
     });
 
-    this.root.querySelector('#btn-race-menu')?.addEventListener('click', () => {
+    this.menuBtn?.addEventListener('click', () => {
+      if (this.resultsRendered) {
+        foleyAudio.playBoardThud();
+        this.callbacks.onReturnMenu();
+        return;
+      }
+      if (!this.menuConfirming) {
+        this.menuConfirming = true;
+        foleyAudio.playWoodKnock(2);
+        this.syncMenuButton();
+        this.menuConfirmTimer = window.setTimeout(() => {
+          this.clearMenuConfirm();
+        }, 3000);
+        return;
+      }
+      this.clearMenuConfirm();
       foleyAudio.playBoardThud();
       this.callbacks.onReturnMenu();
     });
+  }
+
+  private syncSpeedButton(mult: 1 | 2): void {
+    if (!this.speedBtn) return;
+    const fast = mult === 2;
+    this.speedBtn.classList.toggle('is-speed-2x', fast);
+    this.speedBtn.setAttribute('aria-pressed', fast ? 'true' : 'false');
+    this.speedBtn.setAttribute('aria-label', fast ? 'Speed 2x' : 'Speed 1x');
+    this.speedBtn.innerHTML = renderPixelTextSvg(fast ? '2X' : '1X', {
+      fill: fast ? PALETTE.bootYellowLight : PALETTE.creamLight,
+      scale: 2,
+      letterSpacing: 1,
+    });
+  }
+
+  private syncMenuButton(): void {
+    if (!this.menuBtn) return;
+    this.menuBtn.classList.toggle('is-confirming', this.menuConfirming);
+    this.menuBtn.setAttribute('aria-label', this.menuConfirming ? 'Confirm Exit' : 'Exit to Menu');
+    this.menuBtn.innerHTML = this.menuConfirming
+      ? renderPixelTextSvg('SURE?', { fill: PALETTE.bootYellowLight, scale: 1, letterSpacing: 1 })
+      : renderPixelIconSvg('back', 24);
   }
 
   private syncSoundButton(muted: boolean): void {
@@ -239,11 +342,12 @@ export class RaceHUD {
     this.soundBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
     this.soundBtn.setAttribute('aria-label', muted ? 'Sound Off' : 'Sound On');
     this.soundBtn.setAttribute('title', muted ? 'Sound Off' : 'Sound On');
-    this.soundBtn.innerHTML = renderPixelIconSvg(muted ? 'sound-off' : 'sound-on', 26);
+    this.soundBtn.innerHTML = renderPixelIconSvg(muted ? 'sound-off' : 'sound-on', 24);
   }
 
   public update(snapshot: RaceHudSnapshot): void {
     this.currentCameraMode = snapshot.cameraMode;
+    this.syncSpeedButton(snapshot.speedMultiplier);
 
     for (let i = 0; i < snapshot.pigs.length; i++) {
       const pig = snapshot.pigs[i]!;
@@ -255,8 +359,10 @@ export class RaceHUD {
       btn.style.zIndex = snapshot.cameraMode === i ? '12' : String(4 + Math.round(pig.progress * 4));
     }
 
-    for (let i = 0; i < this.rosterTags.length; i++) {
-      this.rosterTags[i]!.classList.toggle('is-focused', snapshot.cameraMode === i);
+    for (let i = 0; i < this.rosterButtons.length; i++) {
+      const focused = snapshot.cameraMode === i;
+      this.rosterButtons[i]!.classList.toggle('is-focused', focused);
+      this.rosterButtons[i]!.setAttribute('aria-pressed', focused ? 'true' : 'false');
     }
 
     if (this.camBadgeEl) {
@@ -270,6 +376,7 @@ export class RaceHUD {
 
     if (snapshot.phase === 'finished' && !this.resultsRendered && snapshot.results.length > 0) {
       this.resultsRendered = true;
+      this.clearMenuConfirm();
       this.callbacks.onHeatCompleted(snapshot.results);
       this.renderHeatResultsBoard(snapshot.results);
     }
@@ -287,7 +394,10 @@ export class RaceHUD {
         const isWinner = idx === 0;
         const earned = HEAT_POINTS_BY_PLACE[idx] ?? 1;
         const totalPts = racer?.points ?? earned;
-        const timeStr = `${entry.finishTimeSec.toFixed(1)}S`;
+        const isDnf = !entry.finishedNaturally || entry.finishTimeSec === null;
+        const timeStr = isDnf
+          ? `DNF • ${Math.round(entry.progress * 100)}%`
+          : `${entry.finishTimeSec!.toFixed(1)}S`;
 
         return `
           <div class="result-row result-row--cup${isWinner ? ' is-winner' : ''}">
@@ -316,12 +426,17 @@ export class RaceHUD {
               </span>
             </span>
 
-            <span class="result-time">
+            <span class="result-time${isDnf ? ' is-dnf' : ''}">
               ${renderPixelTextSvg(timeStr, {
-                fill: isWinner ? PALETTE.bootYellowLight : PALETTE.creamLight,
+                fill: isDnf
+                  ? PALETTE.barnRedLight
+                  : isWinner
+                    ? PALETTE.bootYellowLight
+                    : PALETTE.creamLight,
                 scale: 1,
                 letterSpacing: 1,
               })}
+              <span class="sr-only">${timeStr}</span>
             </span>
 
             <span class="result-pts-pill">
@@ -400,7 +515,8 @@ export class RaceHUD {
     if (!this.resultsHost || this.podiumShown) return;
     this.podiumShown = true;
 
-    const ranked = [...this.roster].sort((a, b) => b.points - a.points || a.slotIndex - b.slotIndex);
+    const { ranked, hasPointTie } = sortCupStandings(this.roster);
+    const badgesMap = computePodiumBadges(this.roster);
     const champ = ranked[0]!;
 
     const rowsHtml = ranked
@@ -408,6 +524,17 @@ export class RaceHUD {
         const icon = SLOT_PIG_ICONS[racer.slotIndex] ?? 'pig';
         const ord = ORDINALS[idx] ?? `${idx + 1}TH`;
         const isChamp = idx === 0;
+        const racerBadges = badgesMap.get(racer.slotIndex) ?? [];
+        const heatStripHtml = racer.heatRanks
+          .map(
+            (rank) =>
+              `<span class="podium-heat-pip${rank === 1 ? ' is-first' : ''}">${rank}</span>`,
+          )
+          .join('');
+        const badgesHtml = racerBadges
+          .map((b) => `<span class="podium-badge-chip">${b}</span>`)
+          .join('');
+
         return `
           <div class="result-row result-row--podium${isChamp ? ' is-winner' : ''}">
             <span class="result-place">
@@ -420,20 +547,25 @@ export class RaceHUD {
             <span class="result-pig-icon" style="background-color: ${racer.accentHex};" aria-hidden="true">
               ${renderPixelIconSvg(icon, 24)}
             </span>
-            <span class="result-tag">
-              ${renderPixelTextSvg(racer.name, {
-                fill: isChamp || racer.isHuman ? PALETTE.creamLight : PALETTE.creamMid,
-                scale: 2,
-                letterSpacing: 1,
-              })}
-            </span>
-            <span class="result-time">
+            <div class="podium-identity-col">
+              <div class="podium-name-line">
+                ${renderPixelTextSvg(racer.name, {
+                  fill: isChamp || racer.isHuman ? PALETTE.creamLight : PALETTE.creamMid,
+                  scale: 2,
+                  letterSpacing: 1,
+                })}
+                <span class="podium-heat-strip" title="Heat Ranks">${heatStripHtml}</span>
+              </div>
+              ${badgesHtml ? `<div class="podium-badges-row">${badgesHtml}</div>` : ''}
+            </div>
+            <div class="podium-score-col">
               ${renderPixelTextSvg(`${racer.points} PTS`, {
                 fill: isChamp ? PALETTE.bootYellowLight : PALETTE.creamLight,
                 scale: 2,
                 letterSpacing: 1,
               })}
-            </span>
+              <span class="podium-tie-detail">${racer.wins}W • ${racer.totalFinishTimeSec.toFixed(1)}S</span>
+            </div>
           </div>
         `;
       })
@@ -448,16 +580,24 @@ export class RaceHUD {
           <span class="nail nail--br" aria-hidden="true"></span>
 
           <div class="results-header results-header--podium">
-            ${renderBarnIconSvg('trophy', 30)}
+            ${renderBarnIconSvg('trophy', 28)}
             <h1 class="results-title">
               ${renderPixelTextSvg(champ.name, { fill: PALETTE.bootYellowLight, scale: 2, letterSpacing: 2 })}
               <span class="sr-only">${champ.name} WINS</span>
             </h1>
-            ${renderBarnIconSvg('trophy', 30)}
+            <span class="podium-champ-gear" title="Winning Build">
+              ${renderBarnIconSvg(getMoveIconId(champ.loadout.moveId), 18)}
+              ${renderBarnIconSvg(getItemIconId(champ.loadout.itemId), 18)}
+            </span>
+            ${renderBarnIconSvg('trophy', 28)}
           </div>
 
           <div class="results-list">
             ${rowsHtml}
+          </div>
+
+          <div class="podium-tie-rule${hasPointTie ? ' is-active' : ''}">
+            TIE-BREAK: 1. PTS &gt; 2. 1ST WINS &gt; 3. FAST TIME
           </div>
 
           <div class="results-actions">
@@ -485,6 +625,7 @@ export class RaceHUD {
   }
 
   public destroy(): void {
+    this.clearMenuConfirm();
     window.removeEventListener('keydown', this.onKeyDown);
     this.root.innerHTML = '';
   }
