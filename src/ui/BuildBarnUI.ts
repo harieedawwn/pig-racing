@@ -1,5 +1,5 @@
 import { PixelBuffer } from '../art/pixelBuffer';
-import { renderPigLoadoutBuffer } from '../art/racePigSprites';
+import { RACE_PIG_FRAME_COUNT, renderPigLoadoutBuffer } from '../art/racePigSprites';
 import { foleyAudio } from '../audio/foley';
 import { ensureUnlockedLoadout, type CupRacerState } from '../game/matchState';
 import { PALETTE } from '../palette';
@@ -141,20 +141,20 @@ export class BuildBarnUI {
     const centerX = Math.floor(W / 2);
     buf.fillEllipse(centerX, 44, 14, 3, PALETTE.outline, 110);
 
-    const cycleRate = this.excitedTimer > 0 ? 11 : 5.5;
-    const frameIdx = Math.floor(this.animClock * cycleRate) % 4;
+    const cycleRate = this.excitedTimer > 0 ? 17 : 13.5;
+    const frameIdx = Math.floor(this.animClock * cycleRate) % RACE_PIG_FRAME_COUNT;
     const leaping =
       ((this.loadout.moveId === 'spring' ||
         this.loadout.moveId === 'pogo' ||
         this.loadout.moveId === 'flap') &&
-        frameIdx === 1) ||
+        (frameIdx === 2 || frameIdx === 3)) ||
       this.excitedTimer > 0.14;
     const gliderOpen =
       this.loadout.itemId === 'glider' &&
       (this.excitedTimer > 0 || Math.floor(this.animClock * 1.4) % 2 === 0);
     const coilSnapping =
-      this.loadout.itemId === 'coil' && (this.excitedTimer > 0 || frameIdx === 2);
-    const burrowing = this.loadout.moveId === 'burrow' && frameIdx === 2;
+      this.loadout.itemId === 'coil' && (this.excitedTimer > 0 || frameIdx === 4 || frameIdx === 5);
+    const burrowing = this.loadout.moveId === 'burrow' && frameIdx >= 4 && frameIdx <= 6;
 
     const pigBuf = renderPigLoadoutBuffer({
       moveId: this.loadout.moveId,
@@ -163,6 +163,7 @@ export class BuildBarnUI {
       accentLightHex: this.racer.accentLightHex,
       accentDarkHex: this.racer.accentDarkHex,
       frameIdx,
+      pose: burrowing ? 'burrow' : leaping ? 'air_rise' : this.excitedTimer > 0 ? 'gallop' : 'trot',
       leaping,
       gliderOpen,
       coilSnapping,
@@ -170,9 +171,9 @@ export class BuildBarnUI {
       burrowing,
     });
 
-    const bounceY = leaping ? -4 : this.excitedTimer > 0 ? -2 : 0;
+    const bounceY = leaping ? -3 : this.excitedTimer > 0 ? -1 : 0;
     const destX = Math.floor((W - pigBuf.width) / 2);
-    const destY = 12 + bounceY;
+    const destY = 8 + bounceY;
 
     for (let y = 0; y < pigBuf.height; y++) {
       for (let x = 0; x < pigBuf.width; x++) {
@@ -188,13 +189,16 @@ export class BuildBarnUI {
       }
     }
 
-    if ((this.loadout.moveId === 'rocket' || this.loadout.itemId === 'chili') && (frameIdx === 1 || this.excitedTimer > 0)) {
-      buf.fillRect(destX + 3, destY + 12, 6, 4, PALETTE.flameOrange);
-      buf.fillRect(destX + 5, destY + 13, 4, 2, PALETTE.flameYellow);
+    if (
+      (this.loadout.moveId === 'rocket' || this.loadout.itemId === 'chili') &&
+      (frameIdx % 4 === 1 || this.excitedTimer > 0)
+    ) {
+      buf.fillRect(destX + 4, destY + 14, 6, 3, PALETTE.flameOrange);
+      buf.fillRect(destX + 6, destY + 15, 4, 1, PALETTE.flameYellow);
     }
     if (this.loadout.itemId === 'flame' && frameIdx % 2 === 0) {
-      buf.fillRect(destX + 2, destY + 14, 3, 4, PALETTE.flameYellow);
-      buf.fillRect(destX + 3, destY + 10, 2, 3, PALETTE.flameOrange);
+      buf.fillRect(destX + 3, destY + 21, 3, 4, PALETTE.flameYellow);
+      buf.fillRect(destX + 4, destY + 17, 2, 3, PALETTE.flameOrange);
     }
 
     const ctx = canvas.getContext('2d');
@@ -249,6 +253,7 @@ export class BuildBarnUI {
     leftIcon: string,
     rightIcon: string,
   ): string {
+    const fillPct = ((value - 1) / 4) * 100;
     const notchesHtml = ([1, 2, 3, 4, 5] as const)
       .map((n) => {
         const active = n === value;
@@ -259,6 +264,7 @@ export class BuildBarnUI {
             class="tune-notch-btn${active ? ' is-selected' : ''}"
             data-tune-group="${group}"
             data-tune-val="${n}"
+            tabindex="-1"
             aria-pressed="${active ? 'true' : 'false'}"
             aria-label="${group} tune ${n} of 5"
           >
@@ -269,14 +275,26 @@ export class BuildBarnUI {
       .join('');
 
     return `
-      <div class="tune-lever" role="group" aria-label="${group} Tune">
+      <div class="tune-lever" data-tune-lever="${group}" role="group" aria-label="${group} Tune">
         <div class="tune-end tune-end--left">
           ${renderBarnIconSvg(leftIcon, 16)}
           ${renderPixelTextSvg(leftLabel, { fill: PALETTE.creamMid, scale: 1, letterSpacing: 1 })}
         </div>
 
-        <div class="tune-rail">
-          <div class="tune-rail-slot" aria-hidden="true"></div>
+        <div
+          id="tune-rail-${group}"
+          class="tune-rail"
+          data-tune-rail="${group}"
+          role="slider"
+          tabindex="0"
+          aria-label="${group} Tune Slider"
+          aria-valuemin="1"
+          aria-valuemax="5"
+          aria-valuenow="${value}"
+        >
+          <div class="tune-rail-slot" aria-hidden="true">
+            <div class="tune-rail-fill" style="width: ${fillPct}%;"></div>
+          </div>
           ${notchesHtml}
         </div>
 
@@ -559,18 +577,132 @@ export class BuildBarnUI {
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>('[data-tune-group]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const group = btn.dataset.tuneGroup as 'move' | 'item';
-        const val = Number(btn.dataset.tuneVal) as TuneLevel;
-        if (group === 'move') {
-          this.loadout = { ...this.loadout, moveTune: val };
-        } else {
-          this.loadout = { ...this.loadout, itemTune: val };
+    const resolveNotchFromClientX = (rail: HTMLElement, clientX: number): TuneLevel => {
+      const firstBtn = rail.querySelector<HTMLElement>('[data-tune-val="1"]');
+      const lastBtn = rail.querySelector<HTMLElement>('[data-tune-val="5"]');
+      let startX: number;
+      let endX: number;
+      if (firstBtn && lastBtn) {
+        const r1 = firstBtn.getBoundingClientRect();
+        const r5 = lastBtn.getBoundingClientRect();
+        startX = r1.left + r1.width * 0.5;
+        endX = r5.left + r5.width * 0.5;
+      } else {
+        const r = rail.getBoundingClientRect();
+        const pad = Math.min(24, r.width * 0.12);
+        startX = r.left + pad;
+        endX = r.right - pad;
+      }
+      const span = Math.max(1, endX - startX);
+      const ratio = Math.max(0, Math.min(1, (clientX - startX) / span));
+      return (Math.round(ratio * 4) + 1) as TuneLevel;
+    };
+
+    const applyTuneValue = (rail: HTMLElement, group: 'move' | 'item', val: TuneLevel): void => {
+      const prevVal = group === 'move' ? this.loadout.moveTune : this.loadout.itemTune;
+      if (val === prevVal) return;
+
+      if (group === 'move') {
+        this.loadout = { ...this.loadout, moveTune: val };
+      } else {
+        this.loadout = { ...this.loadout, itemTune: val };
+      }
+      this.excitedTimer = 0.28;
+      foleyAudio.playRatchetTick(val);
+
+      // Update slider rail in-place so active pointer capture is never interrupted mid-drag!
+      rail.setAttribute('aria-valuenow', String(val));
+      const fill = rail.querySelector<HTMLElement>('.tune-rail-fill');
+      if (fill) {
+        fill.style.width = `${((val - 1) / 4) * 100}%`;
+      }
+      rail.querySelectorAll<HTMLButtonElement>('.tune-notch-btn').forEach((btn) => {
+        const n = Number(btn.dataset.tuneVal);
+        const selected = n === val;
+        btn.classList.toggle('is-selected', selected);
+        btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+        const peg = btn.querySelector<HTMLElement>('.tune-peg');
+        peg?.classList.toggle('is-selected', selected);
+      });
+    };
+
+    this.root.querySelectorAll<HTMLElement>('[data-tune-rail]').forEach((rail) => {
+      const group = rail.dataset.tuneRail as 'move' | 'item';
+      const lever = rail.closest<HTMLElement>('.tune-lever');
+      let dragging = false;
+      let activePointerId: number | null = null;
+
+      const setDraggingVisual = (on: boolean): void => {
+        rail.classList.toggle('is-dragging', on);
+        lever?.classList.toggle('is-dragging', on);
+      };
+
+      rail.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        e.preventDefault();
+        dragging = true;
+        activePointerId = e.pointerId;
+        setDraggingVisual(true);
+        try {
+          rail.setPointerCapture(e.pointerId);
+        } catch {
+          // Synthetic pointer events without active pointerId still drag cleanly
         }
-        this.excitedTimer = 0.3;
-        foleyAudio.playRatchetTick(val);
-        this.render();
+        applyTuneValue(rail, group, resolveNotchFromClientX(rail, e.clientX));
+      });
+
+      rail.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        if (activePointerId !== null && e.pointerId !== activePointerId) return;
+        applyTuneValue(rail, group, resolveNotchFromClientX(rail, e.clientX));
+      });
+
+      const endDrag = (e: PointerEvent): void => {
+        if (!dragging) return;
+        if (activePointerId !== null && e.pointerId !== activePointerId) return;
+        dragging = false;
+        const pid = activePointerId;
+        activePointerId = null;
+        setDraggingVisual(false);
+        if (pid !== null) {
+          try {
+            if (rail.hasPointerCapture(pid)) {
+              rail.releasePointerCapture(pid);
+            }
+          } catch {
+            // Ignore capture release errors
+          }
+        }
+      };
+
+      rail.addEventListener('pointerup', endDrag);
+      rail.addEventListener('pointercancel', endDrag);
+      rail.addEventListener('lostpointercapture', () => {
+        dragging = false;
+        activePointerId = null;
+        setDraggingVisual(false);
+      });
+
+      // Keyboard arrow support on focused wooden slider rail
+      rail.addEventListener('keydown', (e) => {
+        const cur = group === 'move' ? this.loadout.moveTune : this.loadout.itemTune;
+        let next: number | null = null;
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') next = Math.max(1, cur - 1);
+        else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') next = Math.min(5, cur + 1);
+        else if (e.key === 'Home') next = 1;
+        else if (e.key === 'End') next = 5;
+        if (next !== null) {
+          e.preventDefault();
+          applyTuneValue(rail, group, next as TuneLevel);
+        }
+      });
+
+      // Fallback for synthetic button clicks bypassing pointerdown
+      rail.querySelectorAll<HTMLButtonElement>('[data-tune-group]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const val = Number(btn.dataset.tuneVal) as TuneLevel;
+          applyTuneValue(rail, group, val);
+        });
       });
     });
 

@@ -96,7 +96,13 @@ class SwineSpeedwayApp {
       this.initialUrlSeed = null;
       return s;
     }
-    return createRandomSeed();
+    const prevBiome = ((this.currentSeed % 4) + 4) % 4;
+    let candidate = createRandomSeed();
+    if (this.heatIndex > 1 && ((candidate % 4) + 4) % 4 === prevBiome) {
+      // Shift cleanly to the next farm biome so consecutive heats always look visually fresh
+      candidate = (candidate + 1 + (candidate % 3)) >>> 0;
+    }
+    return candidate;
   }
 
   private isCooldownActiveForCurrentHeat(): boolean {

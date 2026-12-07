@@ -3,6 +3,19 @@ import { PALETTE } from '../palette';
 import type { ItemId, MoveId, PigLoadout } from '../race/loadouts';
 import { PixelBuffer } from './pixelBuffer';
 
+export const RACE_PIG_FRAME_COUNT = 8;
+
+export type PigAnimPose =
+  | 'trot'
+  | 'gallop'
+  | 'mud'
+  | 'air_rise'
+  | 'air_fall'
+  | 'slide'
+  | 'daze'
+  | 'burrow'
+  | 'roll_tuck';
+
 export interface PigRenderSpec {
   readonly moveId: MoveId;
   readonly itemId: ItemId;
@@ -10,6 +23,7 @@ export interface PigRenderSpec {
   readonly accentLightHex: string;
   readonly accentDarkHex: string;
   readonly frameIdx: number;
+  readonly pose?: PigAnimPose;
   readonly leaping?: boolean;
   readonly gliderOpen?: boolean;
   readonly coilSnapping?: boolean;
@@ -18,11 +32,19 @@ export interface PigRenderSpec {
 }
 
 export interface RacerTexturePack {
-  readonly baseFrames: Texture[];
-  readonly leapFrame: Texture;
+  readonly trotFrames: Texture[];
+  readonly gallopFrames: Texture[];
+  readonly mudFrames: Texture[];
+  readonly airRiseFrames: Texture[];
+  readonly airFallFrames: Texture[];
+  readonly slideFrame: Texture;
+  readonly dazeFrames: Texture[];
   readonly gliderFrames: Texture[];
-  readonly coilSnapFrame: Texture;
-  readonly altFrames: Texture[]; // Burrowing / Balloon-popped state
+  readonly coilSnapFrames: Texture[];
+  readonly burrowFrames: Texture[];
+  readonly rollTuckFrames: Texture[];
+  readonly poppedTrotFrames: Texture[];
+  readonly poppedGallopFrames: Texture[];
 }
 
 export interface RaceVisualAssets {
@@ -52,80 +74,320 @@ function makeNearestTex(buf: PixelBuffer): Texture {
 }
 
 /**
- * Renders a crisp 40x36 pixel-art racing pig wearing ANY of the 8 Moves + 12 Items
- * plus its player color accents and crisp #241712 dark outline.
- * Shared between live PixiJS races and the Build & Tune Barn live animated preview!
+ * 8-frame true diagonal quadruped pig TROT hoof path (dx, dy):
+ * Pair A (Front-Left + Hind-Right) runs in phase;
+ * Pair B (Front-Right + Hind-Left) runs 180° opposite (phase + 4).
+ */
+const TROT_PATH: ReadonlyArray<readonly [number, number]> = [
+  [2, 0],   // 0: contact / strike
+  [1, 0],   // 1: mid-stance bearing weight
+  [-1, 0],  // 2: rear push-off
+  [-2, -1], // 3: toe-off lift
+  [-1, -2], // 4: early swing tuck
+  [0, -2],  // 5: mid-swing passing
+  [2, -1],  // 6: forward reach
+  [3, 0],   // 7: pre-contact extend
+];
+
+/**
+ * 8-frame asymmetric pig SPRINT / GALLOP hoof paths:
+ * Front hooves reach far forward & pull under; hind hooves coil forward & kick powerfully
+ * with a brief airborne suspension beat on frame 7!
+ */
+const GALLOP_FRONT_PATH: ReadonlyArray<readonly [number, number]> = [
+  [3, -1],  // 0: full forward reach
+  [2, 0],   // 1: lead strike
+  [0, 0],   // 2: pulling under chest
+  [-2, 0],  // 3: push-off under belly
+  [-2, -2], // 4: tucked gather
+  [0, -2],  // 5: lifting forward
+  [2, -2],  // 6: extending airborne
+  [3, -2],  // 7: suspension reach!
+];
+
+const GALLOP_HIND_PATH: ReadonlyArray<readonly [number, number]> = [
+  [2, -1],  // 0: coiled forward under belly
+  [2, 0],   // 1: hind strike
+  [0, 0],   // 2: mid drive
+  [-2, 0],  // 3: powerful push-off
+  [-3, -1], // 4: kicking back
+  [-3, -2], // 5: airborne kick extension!
+  [-1, -2], // 6: swinging forward
+  [1, -2],  // 7: suspension gather
+];
+
+/** 8-frame exaggerated high-stepping mud / water slog path. */
+const MUD_SLOG_PATH: ReadonlyArray<readonly [number, number]> = [
+  [1, 1],   // 0: heavy squelch plant
+  [0, 1],   // 1: deep mud drag
+  [-1, 1],  // 2: pulling out of muck
+  [-1, -1], // 3: freeing hoof
+  [0, -3],  // 4: high knee slog lift!
+  [1, -3],  // 5: reaching high over muck
+  [2, -2],  // 6: swinging down
+  [2, 0],   // 7: stepping back in
+];
+
+const TROT_BOB = [0, 0, -1, -1, 0, 0, -1, -1] as const;
+const GALLOP_BOB = [0, 0, -1, 0, -1, -2, -2, -1] as const;
+const MUD_BOB = [1, 1, 0, 0, 1, 1, 0, 0] as const;
+
+/** 1-frame delayed ear bounce relative to body bob for authentic organic secondary motion. */
+const TROT_EAR_DY = [0, 1, 0, -1, 0, 1, 0, -1] as const;
+const GALLOP_EAR_DY = [-1, 0, 1, 0, -1, -1, 0, -1] as const;
+const TAIL_WAG_DY = [0, 0, -1, -1, 0, 1, 1, 0] as const;
+
+/** Smooth 8-frame cardboard Flap wing tip offset (dy from shoulder) for 6 distinct angles. */
+const FLAP_WING_OFFSETS = [-6, -4, -1, 2, 4, 2, -1, -4] as const;
+
+/**
+ * Renders a crisp 44x40 pixel-art racing pig wearing ANY of the 8 Moves + 12 Items
+ * with true 8-frame quadruped locomotion biomechanics while keeping the cute pink
+ * snout, expressive eye, floppy front ear, plump pink belly, and curly tail unmistakably
+ * readable on every single loadout!
  */
 export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
-  const buf = new PixelBuffer(40, 36);
-  const ox = 4;
-  const oy = 4;
+  const buf = new PixelBuffer(44, 40);
+  const ox = 6;
+  const oy = 6;
 
-  const isRoll = spec.moveId === 'roll';
-  const leaping = spec.leaping ?? false;
+  const f = ((spec.frameIdx % RACE_PIG_FRAME_COUNT) + RACE_PIG_FRAME_COUNT) % RACE_PIG_FRAME_COUNT;
   const gliderOpen = spec.gliderOpen ?? false;
   const coilSnapping = spec.coilSnapping ?? false;
   const balloonActive = spec.balloonActive ?? spec.itemId === 'balloon';
-  const burrowing = spec.burrowing ?? false;
+  const burrowing = spec.burrowing ?? spec.pose === 'burrow';
 
-  const bob = burrowing ? 2 : leaping ? -2 : spec.frameIdx === 1 || spec.frameIdx === 3 ? -1 : 0;
-  const strideA = leaping ? 2 : spec.frameIdx === 0 ? -2 : spec.frameIdx === 2 ? 2 : 0;
-  const strideB = -strideA;
+  // Resolve active animation pose
+  const pose: PigAnimPose =
+    spec.pose ??
+    (burrowing ? 'burrow' : spec.leaping ? 'air_rise' : 'trot');
 
-  // 1) Legs / Hooves / Spring Boots / Pogo Pole
+  const isRollTuck = pose === 'roll_tuck';
+  const isAirRise = pose === 'air_rise';
+  const isAirFall = pose === 'air_fall';
+  const isSlide = pose === 'slide';
+  const isDaze = pose === 'daze';
+  const isGallop = pose === 'gallop';
+  const isMud = pose === 'mud';
+
+  // Biomechanical torso bob, head offset, ear lag & tail wag
+  let bob = 0;
+  let headDx = 0;
+  let headDy = 0;
+  let earDy = 0;
+  let earDx = 0;
+  let tailDy: number = TAIL_WAG_DY[f]!;
+
+  if (pose === 'trot') {
+    bob = TROT_BOB[f]!;
+    earDy = TROT_EAR_DY[f]!;
+  } else if (isGallop) {
+    bob = GALLOP_BOB[f]!;
+    headDx = 1;
+    earDx = -1; // Forward sprint airflow sweeps ears slightly back/forward lean
+    earDy = GALLOP_EAR_DY[f]!;
+  } else if (isMud) {
+    bob = MUD_BOB[f]!;
+    headDy = bob > 0 ? 1 : 0;
+    earDy = f % 4 < 2 ? 1 : 0;
+  } else if (isAirRise) {
+    bob = -2;
+    headDy = -1;
+    earDx = -1;
+    earDy = 1; // Ears swept back during ascent
+    tailDy = 1;
+  } else if (isAirFall) {
+    bob = -1;
+    headDy = 1;
+    earDx = -1;
+    earDy = -1; // Ears lifted up by falling airflow
+    tailDy = -1;
+  } else if (isSlide) {
+    bob = 1;
+    headDx = -1; // Leaned back bracing on downhill slide
+    earDx = -1;
+    earDy = 0;
+  } else if (isDaze) {
+    bob = f % 2 === 0 ? -1 : 1;
+    earDy = f % 2 === 0 ? -1 : 1;
+    tailDy = f % 2 === 0 ? -1 : 1;
+  } else if (burrowing) {
+    bob = 2 + (f % 2);
+    headDx = 1;
+    headDy = 2; // Nose-down digging posture!
+    earDy = f % 2 === 0 ? 0 : 1;
+  } else if (isRollTuck) {
+    bob = f % 2 === 0 ? 0 : -1;
+    headDx = -1;
+    headDy = 1;
+    earDy = 0;
+  }
+
+  // Compute exact 4-hoof biomechanical offsets (farHind, nearHind, farFront, nearFront)
+  let fhDx = 0;
+  let fhDy = 0;
+  let nhDx = 0;
+  let nhDy = 0;
+  let ffDx = 0;
+  let ffDy = 0;
+  let nfDx = 0;
+  let nfDy = 0;
+
+  if (pose === 'trot') {
+    const [ax, ay] = TROT_PATH[f]!;
+    const [bx, by] = TROT_PATH[(f + 4) % 8]!;
+    // True diagonal quadruped gait: (Near-Front + Far-Hind) = Pair A; (Far-Front + Near-Hind) = Pair B
+    nfDx = ax;
+    nfDy = ay;
+    fhDx = ax;
+    fhDy = ay;
+    ffDx = bx;
+    ffDy = by;
+    nhDx = bx;
+    nhDy = by;
+  } else if (isGallop) {
+    const [nfx, nfy] = GALLOP_FRONT_PATH[f]!;
+    const [ffx, ffy] = GALLOP_FRONT_PATH[(f + 1) % 8]!;
+    const [nhx, nhy] = GALLOP_HIND_PATH[f]!;
+    const [fhx, fhy] = GALLOP_HIND_PATH[(f + 1) % 8]!;
+    nfDx = nfx;
+    nfDy = nfy;
+    ffDx = ffx;
+    ffDy = ffy;
+    nhDx = nhx;
+    nhDy = nhy;
+    fhDx = fhx;
+    fhDy = fhy;
+  } else if (isMud) {
+    const [ax, ay] = MUD_SLOG_PATH[f]!;
+    const [bx, by] = MUD_SLOG_PATH[(f + 4) % 8]!;
+    nfDx = ax;
+    nfDy = ay;
+    fhDx = ax;
+    fhDy = ay;
+    ffDx = bx;
+    ffDy = by;
+    nhDx = bx;
+    nhDy = by;
+  } else if (isAirRise) {
+    // Front legs tucked/reaching upward on jump launch, hind legs trailing down-back
+    nfDx = 2;
+    nfDy = -2;
+    ffDx = 1;
+    ffDy = -1;
+    nhDx = -2;
+    nhDy = 1;
+    fhDx = -3;
+    fhDy = 0;
+  } else if (isAirFall) {
+    // Legs stretched downward bracing for landing!
+    nfDx = 2;
+    nfDy = 2;
+    ffDx = 1;
+    ffDy = 1;
+    nhDx = -1;
+    nhDy = 2;
+    fhDx = -2;
+    fhDy = 1;
+  } else if (isSlide) {
+    // Downhill slide brace: front hooves planted forward, hind legs tucked
+    nfDx = 3;
+    nfDy = 0;
+    ffDx = 2;
+    ffDy = 0;
+    nhDx = -2;
+    nhDy = 0;
+    fhDx = -3;
+    fhDy = 0;
+  } else if (isDaze) {
+    // Splayed startled tumble legs
+    const s = f % 2 === 0 ? 1 : -1;
+    nfDx = 2;
+    nfDy = -1 + s;
+    ffDx = 1;
+    ffDy = -2 - s;
+    nhDx = -2;
+    nhDy = -1 - s;
+    fhDx = -3;
+    fhDy = s;
+  } else if (burrowing) {
+    // Front digging claws churning fast while hind hooves push
+    const dig = f % 2 === 0 ? 2 : 0;
+    nfDx = 2 + dig;
+    nfDy = f % 2 === 0 ? 0 : -2;
+    ffDx = 2 - dig;
+    ffDy = f % 2 === 0 ? -2 : 0;
+    nhDx = -1;
+    nhDy = 0;
+    fhDx = -2;
+    fhDy = 0;
+  } else if (isRollTuck) {
+    // Cute tucked hooves hugging underside during roll
+    nfDx = 0;
+    nfDy = -1;
+    ffDx = 0;
+    ffDy = -1;
+    nhDx = 1;
+    nhDy = -1;
+    fhDx = 1;
+    fhDy = -1;
+  }
+
+  // Helper for drawing a cute pig leg/hoof (or spring boot / mole claw)
+  const drawLeg = (lx: number, ly: number, back: boolean): void => {
+    const legY = ly + bob;
+    if (spec.moveId === 'spring') {
+      buf.fillRect(lx, legY, 3, 4, back ? PALETTE.bootYellowDark : PALETTE.bootYellow);
+      buf.fillRect(lx, legY + 3, 4, 2, back ? PALETTE.bootYellowDark : PALETTE.bootYellow);
+      if (!back) {
+        buf.set(lx, legY, PALETTE.bootYellowLight);
+        buf.set(lx + 1, legY + 3, PALETTE.bootYellowLight);
+        // Compact brass coil ring under boot (stretches visibly during ascent!)
+        const coilY = legY + 5;
+        buf.fillRect(lx, coilY, 3, 1, PALETTE.goggleRim);
+        if (isAirRise) {
+          buf.set(lx + 1, coilY + 1, PALETTE.ironLight);
+          buf.fillRect(lx, coilY + 2, 3, 1, PALETTE.goggleRim);
+        }
+      }
+    } else if (spec.moveId === 'burrow') {
+      buf.fillRect(lx, legY, 3, 4, back ? PALETTE.pigDeep : PALETTE.pigShadow);
+      buf.fillRect(lx, legY + 3, 4, 2, PALETTE.ironLight);
+      buf.set(lx + 3, legY + 4, PALETTE.creamLight);
+    } else {
+      buf.fillRect(lx, legY, 3, 4, back ? PALETTE.pigDeep : PALETTE.pigShadow);
+      buf.fillRect(lx, legY + 3, 3, 2, PALETTE.woodDeep);
+    }
+  };
+
+  // ---------------------------------------------------------------------------
+  // 1) FAR-SIDE LEGS OR POGO SHAFT (drawn cleanly behind the plump pink torso)
+  // ---------------------------------------------------------------------------
   if (spec.moveId === 'pogo') {
-    const poleH = leaping ? 9 : 6;
+    const compressed = !isAirRise && !isAirFall && (f === 0 || f === 1 || f === 4 || f === 5);
+    const poleH = isAirRise ? 10 : compressed ? 5 : 7;
     const px = ox + 15;
     const py = oy + 20 + bob;
-    // Vertical brass/iron pogo shaft + foot crossbar + coil spring
+    // Vertical brass pogo shaft + compact foot crossbar + spring coils
     buf.fillRect(px, py, 3, poleH, PALETTE.bootYellow);
     buf.fillRect(px + 1, py, 1, poleH, PALETTE.bootYellowLight);
     buf.fillRect(px - 2, py + 2, 7, 2, PALETTE.ironMid);
-    buf.fillRect(px - 1, py + poleH - 2, 5, 2, PALETTE.goggleRim);
-    buf.fillRect(px, py + poleH, 3, 2, PALETTE.ironDark);
-  } else {
-    const legs: ReadonlyArray<{ x: number; y: number; back: boolean }> = isRoll
-      ? [
-          { x: ox + 10 + Math.round(strideB * 0.5), y: oy + 22, back: true },
-          { x: ox + 13 + Math.round(strideA * 0.5), y: oy + 23, back: false },
-          { x: ox + 18 + Math.round(strideB * 0.5), y: oy + 22, back: true },
-          { x: ox + 20 + Math.round(strideA * 0.5), y: oy + 23, back: false },
-        ]
-      : [
-          { x: ox + 8 + strideB, y: oy + 21, back: true },
-          { x: ox + 11 + strideA, y: oy + 22, back: false },
-          { x: ox + 18 + strideB, y: oy + 21, back: true },
-          { x: ox + 21 + strideA, y: oy + 22, back: false },
-        ];
-
-    for (const leg of legs) {
-      const lx = leg.x;
-      const ly = leg.y + bob;
-      if (spec.moveId === 'spring') {
-        buf.fillRect(lx, ly, 3, 4, leg.back ? PALETTE.bootYellowDark : PALETTE.bootYellow);
-        buf.fillRect(lx, ly + 3, 4, 2, leg.back ? PALETTE.bootYellowDark : PALETTE.bootYellow);
-        if (!leg.back) {
-          buf.set(lx, ly, PALETTE.bootYellowLight);
-          buf.set(lx + 1, ly + 3, PALETTE.bootYellowLight);
-          const coilY = ly + 5;
-          buf.fillRect(lx, coilY, 3, 1, PALETTE.goggleRim);
-          if (leaping) {
-            buf.set(lx + 1, coilY + 1, PALETTE.ironLight);
-            buf.fillRect(lx, coilY + 2, 3, 1, PALETTE.goggleRim);
-          }
-        }
-      } else if (spec.moveId === 'burrow') {
-        // Digging iron mole claws on hooves
-        buf.fillRect(lx, ly, 3, 4, leg.back ? PALETTE.pigDeep : PALETTE.pigShadow);
-        buf.fillRect(lx, ly + 3, 4, 2, PALETTE.ironLight);
-      } else {
-        buf.fillRect(lx, ly, 3, 4, leg.back ? PALETTE.pigDeep : PALETTE.pigShadow);
-        buf.fillRect(lx, ly + 3, 3, 2, PALETTE.woodDeep);
-      }
+    buf.fillRect(px - 1, py + poleH - 2, 5, 1, PALETTE.goggleRim);
+    if (!compressed) {
+      buf.fillRect(px - 1, py + poleH - 4, 5, 1, PALETTE.goggleRim);
     }
+    buf.fillRect(px, py + poleH, 3, 2, PALETTE.ironDark);
+    // Cute tucked hooves perched neatly on the pogo footrests!
+    buf.fillRect(px - 2, py, 3, 3, PALETTE.pigShadow);
+    buf.fillRect(px + 2, py, 3, 3, PALETTE.pigShadow);
+  } else {
+    drawLeg(ox + 9 + fhDx, oy + 21 + fhDy, true);   // Far-Hind (Hind-Right)
+    drawLeg(ox + 18 + ffDx, oy + 21 + ffDy, true);  // Far-Front (Front-Right)
   }
 
-  // 2) ITEM: SKIS (Carved curved wooden runners mounted beneath the hooves!)
+  // ---------------------------------------------------------------------------
+  // 2) ITEM: SKIS (Slim wooden runners tucked neatly beneath hooves)
+  // ---------------------------------------------------------------------------
   if (spec.itemId === 'skis') {
     const skiY = oy + 27 + bob;
     buf.fillRect(ox + 6, skiY, 21, 2, PALETTE.woodLight);
@@ -135,237 +397,326 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
     buf.fillRect(ox + 28, skiY - 3, 2, 3, PALETTE.woodHighlight);
   }
 
-  // 3) Curly tail
-  const tailY = oy + 16 + bob + (spec.frameIdx % 2);
-  buf.set(ox + (isRoll ? 6 : 5), tailY, PALETTE.pigShadow);
-  buf.set(ox + (isRoll ? 5 : 4), tailY - 1, PALETTE.pigPink);
-  buf.set(ox + (isRoll ? 6 : 5), tailY - 2, PALETTE.pigHighlight);
-  buf.set(ox + (isRoll ? 7 : 6), tailY - 1, PALETTE.pigPink);
-
-  // 4) Plump Pig Torso & Head
-  if (isRoll) {
-    buf.fillEllipse(ox + 15, oy + 17 + bob, 8, 7, PALETTE.pigPink);
-    buf.fillEllipse(ox + 20, oy + 16 + bob, 5, 5, PALETTE.pigPink);
-    buf.fillEllipse(ox + 15, oy + 13 + bob, 6, 2, PALETTE.pigHighlight);
-    buf.fillEllipse(ox + 15, oy + 22 + bob, 7, 2, PALETTE.pigShadow);
-  } else {
-    buf.fillEllipse(ox + 14, oy + 17 + bob, 8, 6, PALETTE.pigPink);
-    buf.fillEllipse(ox + 21, oy + 16 + bob, 5, 5, PALETTE.pigPink);
-    buf.fillEllipse(ox + 14, oy + 13 + bob, 6, 2, PALETTE.pigHighlight);
-    buf.fillEllipse(ox + 20, oy + 12 + bob, 3, 2, PALETTE.pigHighlight);
-    buf.fillEllipse(ox + 14, oy + 21 + bob, 7, 2, PALETTE.pigShadow);
-    buf.fillEllipse(ox + 20, oy + 20 + bob, 4, 2, PALETTE.pigShadow);
-  }
-
-  // 5) Snout
-  const snoutX = ox + (isRoll ? 24 : 25);
-  buf.fillRect(snoutX, oy + 15 + bob, 4, 4, PALETTE.pigPink);
-  buf.fillRect(snoutX, oy + 15 + bob, 3, 1, PALETTE.pigHighlight);
-  buf.fillRect(snoutX, oy + 18 + bob, 4, 1, PALETTE.pigShadow);
-
-  // 6) Ears (unless covered by helmet)
-  if (!isRoll && spec.moveId !== 'burrow') {
-    const earDip = spec.frameIdx === 2 ? -1 : 0;
-    buf.fillRect(ox + 17, oy + 10 + bob + earDip, 3, 3, PALETTE.pigPink);
-    buf.set(ox + 18, oy + 11 + bob + earDip, PALETTE.pigDeep);
-    buf.fillRect(ox + 21, oy + 10 + bob, 3, 3, PALETTE.pigHighlight);
-    buf.set(ox + 22, oy + 11 + bob, PALETTE.pigShadow);
-  }
-
-  // 7) MOVE GEAR (All 8 Moves tinted with player's slot accent color!)
-  if (spec.moveId === 'trot') {
-    buf.fillRect(ox + 16, oy + 12 + bob, 5, 7, spec.accentHex);
-    buf.fillRect(ox + 17, oy + 12 + bob, 3, 2, spec.accentLightHex);
-    buf.fillRect(ox + 16, oy + 18 + bob, 5, 2, spec.accentDarkHex);
-    const flutter = spec.frameIdx % 2;
-    buf.fillRect(ox + 11, oy + 12 + bob + flutter, 5, 2, spec.accentHex);
-    buf.fillRect(ox + 9, oy + 13 + bob + flutter, 3, 2, spec.accentLightHex);
-  } else if (spec.moveId === 'rocket') {
-    buf.fillRect(ox + 12, oy + 13 + bob, 2, 10, PALETTE.woodDark);
-    buf.fillRect(ox + 17, oy + 13 + bob, 2, 10, PALETTE.woodDark);
-    buf.fillRect(ox + 7, oy + 8 + bob, 11, 5, PALETTE.rocketWhite);
-    buf.fillRect(ox + 7, oy + 11 + bob, 11, 2, PALETTE.rocketGrey);
-    buf.fillRect(ox + 18, oy + 8 + bob, 3, 5, spec.accentHex);
-    buf.fillRect(ox + 21, oy + 9 + bob, 2, 3, spec.accentLightHex);
-    buf.fillRect(ox + 6, oy + 6 + bob, 3, 2, spec.accentHex);
-    buf.fillRect(ox + 6, oy + 13 + bob, 3, 2, spec.accentDarkHex);
-    buf.fillRect(ox + 5, oy + 9 + bob, 2, 3, PALETTE.ironDark);
-  } else if (spec.moveId === 'spring') {
-    buf.fillRect(ox + 12, oy + 12 + bob, 6, 9, spec.accentHex);
-    buf.fillRect(ox + 13, oy + 12 + bob, 4, 2, spec.accentLightHex);
-    buf.fillRect(ox + 12, oy + 19 + bob, 6, 2, spec.accentDarkHex);
-    buf.fillRect(ox + 14, oy + 14 + bob, 2, 4, PALETTE.bootYellow);
-  } else if (spec.moveId === 'roll') {
-    buf.fillEllipse(ox + 18, oy + 12 + bob, 7, 5, spec.accentHex);
-    buf.fillEllipse(ox + 18, oy + 10 + bob, 5, 2, spec.accentLightHex);
-    buf.fillRect(ox + 12, oy + 13 + bob, 13, 2, spec.accentDarkHex);
-    buf.fillRect(ox + 16, oy + 8 + bob, 3, 5, PALETTE.creamMid);
-    buf.set(ox + 14, oy + 12 + bob, PALETTE.ironLight);
-    buf.set(ox + 22, oy + 12 + bob, PALETTE.ironLight);
-    buf.fillRect(ox + 19, oy + 15 + bob, 1, 5, PALETTE.woodDeep);
-  } else if (spec.moveId === 'burrow') {
-    // Mole Miner Helmet with bright headlamp & iron snout nose-guard
-    buf.fillEllipse(ox + 20, oy + 11 + bob, 6, 4, spec.accentHex);
-    buf.fillRect(ox + 14, oy + 12 + bob, 12, 2, spec.accentDarkHex);
-    buf.fillRect(ox + 23, oy + 9 + bob, 4, 3, PALETTE.bootYellowLight);
-    buf.fillRect(ox + 24, oy + 10 + bob, 2, 1, PALETTE.creamLight);
-    // Pointed iron mole digging cone on snout
-    buf.fillRect(snoutX + 2, oy + 15 + bob, 3, 4, PALETTE.ironMid);
-    buf.fillRect(snoutX + 4, oy + 16 + bob, 2, 2, PALETTE.ironLight);
-  } else if (spec.moveId === 'wheel') {
-    // Spoked wooden farm cart wheel mounted on side flank!
-    const wx = ox + 15;
-    const wy = oy + 21 + bob;
-    buf.fillEllipse(wx, wy, 6, 6, PALETTE.woodDark);
-    buf.fillEllipse(wx, wy, 5, 5, PALETTE.woodHighlight);
-    buf.fillEllipse(wx, wy, 3, 3, PALETTE.woodDeep);
-    // Rotating spokes
-    const diag = spec.frameIdx % 2 === 1;
-    if (diag) {
-      buf.drawLine(wx - 4, wy - 4, wx + 4, wy + 4, PALETTE.woodLight);
-      buf.drawLine(wx - 4, wy + 4, wx + 4, wy - 4, PALETTE.woodLight);
-    } else {
-      buf.fillRect(wx - 4, wy, 9, 1, PALETTE.woodLight);
-      buf.fillRect(wx, wy - 4, 1, 9, PALETTE.woodLight);
-    }
-    buf.fillRect(wx - 1, wy - 1, 3, 3, spec.accentHex);
-    buf.set(wx, wy, PALETTE.ironLight);
-  } else if (spec.moveId === 'pogo') {
-    // Pogo rider harness & spring headband
-    buf.fillRect(ox + 12, oy + 13 + bob, 6, 8, spec.accentHex);
-    buf.fillRect(ox + 13, oy + 13 + bob, 4, 2, spec.accentLightHex);
-    buf.fillRect(ox + 17, oy + 10 + bob, 7, 2, spec.accentHex);
-  } else if (spec.moveId === 'flap') {
-    // Cardboard Farm Wings flapping dynamically on back!
-    const wingUp = spec.frameIdx === 1 || spec.frameIdx === 2 || leaping;
-    buf.fillRect(ox + 12, oy + 13 + bob, 5, 7, spec.accentHex);
-    if (wingUp) {
-      buf.fillRect(ox + 8, oy + 6 + bob, 11, 5, PALETTE.hayMid);
-      buf.fillRect(ox + 9, oy + 7 + bob, 9, 3, PALETTE.hayLight);
-      buf.fillRect(ox + 12, oy + 6 + bob, 1, 5, PALETTE.woodDark);
-      buf.fillRect(ox + 15, oy + 6 + bob, 1, 5, PALETTE.woodDark);
-    } else {
-      buf.fillRect(ox + 7, oy + 13 + bob, 11, 5, PALETTE.hayMid);
-      buf.fillRect(ox + 8, oy + 14 + bob, 9, 2, PALETTE.hayLight);
-      buf.fillRect(ox + 11, oy + 13 + bob, 1, 5, PALETTE.woodDark);
-    }
-  }
-
-  // 8) ITEM GEAR (All 12 Physical Items clearly readable!)
-  if (spec.itemId === 'oil') {
-    buf.fillRect(ox + 7, oy + 15 + bob, 6, 7, PALETTE.oilMid);
-    buf.fillRect(ox + 8, oy + 16 + bob, 2, 4, PALETTE.oilLight);
-    buf.fillRect(ox + 8, oy + 14 + bob, 3, 1, PALETTE.woodLight);
-    buf.fillRect(ox + 5, oy + 19 + bob, 2, 2, PALETTE.oilDark);
-    if (spec.frameIdx % 2 === 0) {
-      buf.fillRect(ox + 5, oy + 22 + bob, 2, 2, PALETTE.oilDark);
-    }
-  } else if (spec.itemId === 'flame') {
-    buf.fillRect(ox + 3, oy + 14 + bob, 6, 4, PALETTE.ironMid);
-    buf.fillRect(ox + 3, oy + 14 + bob, 6, 1, PALETTE.ironLight);
-    buf.fillRect(ox + 3, oy + 17 + bob, 6, 1, PALETTE.ironDark);
-    buf.fillRect(ox + 2, oy + 15 + bob, 2, 2, PALETTE.flameOrange);
-    buf.set(ox + 2, oy + 15 + bob, PALETTE.flameYellow);
-  } else if (spec.itemId === 'glider') {
-    if (gliderOpen) {
-      buf.fillRect(ox + 5, oy + 1 + bob, 24, 5, PALETTE.creamLight);
-      buf.fillRect(ox + 7, oy + 2 + bob, 20, 3, PALETTE.creamMid);
-      buf.fillRect(ox + 5, oy + 1 + bob, 24, 1, PALETTE.woodLight);
-      buf.fillRect(ox + 12, oy + 2 + bob, 1, 4, PALETTE.woodMid);
-      buf.fillRect(ox + 21, oy + 2 + bob, 1, 4, PALETTE.woodMid);
-      buf.drawLine(ox + 14, oy + 6 + bob, ox + 14, oy + 12 + bob, PALETTE.woodDark);
-      buf.drawLine(ox + 20, oy + 6 + bob, ox + 18, oy + 12 + bob, PALETTE.woodDark);
-    } else {
-      buf.fillRect(ox + 9, oy + 7 + bob, 10, 4, PALETTE.creamMid);
-      buf.fillRect(ox + 10, oy + 7 + bob, 8, 2, PALETTE.creamLight);
-      buf.fillRect(ox + 9, oy + 10 + bob, 10, 1, PALETTE.woodLight);
-    }
-  } else if (spec.itemId === 'bumper') {
-    const px = snoutX + 3;
-    buf.fillRect(px, oy + 11 + bob, 3, 12, PALETTE.ironMid);
-    buf.fillRect(px + 2, oy + 13 + bob, 2, 9, PALETTE.ironLight);
-    buf.fillRect(px + 1, oy + 21 + bob, 4, 2, PALETTE.ironDark);
-    buf.set(px + 1, oy + 13 + bob, PALETTE.creamMid);
-    buf.set(px + 1, oy + 19 + bob, PALETTE.creamMid);
+  // ---------------------------------------------------------------------------
+  // 3) REAR-MOUNTED ITEMS BEHIND THE BODY (Flame nozzle, Coil bumper, Fan blades)
+  // ---------------------------------------------------------------------------
+  if (spec.itemId === 'flame') {
+    // Compact iron exhaust vent below the curly tail (never overlaps tail or back)
+    buf.fillRect(ox + 2, oy + 19 + bob, 6, 3, PALETTE.ironMid);
+    buf.fillRect(ox + 2, oy + 19 + bob, 6, 1, PALETTE.ironLight);
+    buf.fillRect(ox + 1, oy + 20 + bob, 2, 2, PALETTE.flameOrange);
+    if (f % 2 === 0) buf.set(ox + 1, oy + 20 + bob, PALETTE.flameYellow);
   } else if (spec.itemId === 'coil') {
     const ext = coilSnapping ? 4 : 1;
     const padX = ox + 3 - ext;
-    buf.fillRect(padX + 2, oy + 15 + bob, ext + 4, 1, PALETTE.goggleRim);
-    buf.fillRect(padX + 2, oy + 17 + bob, ext + 4, 1, PALETTE.ironLight);
-    buf.fillRect(padX + 2, oy + 19 + bob, ext + 4, 1, PALETTE.goggleRim);
-    buf.fillRect(padX, oy + 13 + bob, 3, 9, PALETTE.ironMid);
-    buf.fillRect(padX, oy + 14 + bob, 1, 7, PALETTE.ironLight);
-  } else if (spec.itemId === 'magnet') {
-    // Iron U-shaped horseshoe magnet mounted forward on back!
-    buf.fillRect(ox + 13, oy + 5 + bob, 8, 2, PALETTE.barnRedLight);
-    buf.fillRect(ox + 13, oy + 10 + bob, 8, 2, PALETTE.barnRed);
-    buf.fillRect(ox + 12, oy + 6 + bob, 3, 5, PALETTE.barnRed);
-    buf.fillRect(ox + 21, oy + 5 + bob, 3, 2, PALETTE.ironLight);
-    buf.fillRect(ox + 21, oy + 10 + bob, 3, 2, PALETTE.ironLight);
-  } else if (spec.itemId === 'chili') {
-    // Blazing red chili pepper strapped to hip/saddle
-    buf.fillRect(ox + 8, oy + 9 + bob, 7, 4, PALETTE.barnRedLight);
-    buf.fillRect(ox + 6, oy + 10 + bob, 4, 3, PALETTE.flameOrange);
-    buf.fillRect(ox + 15, oy + 8 + bob, 2, 3, PALETTE.grassBright);
-    buf.set(ox + 9, oy + 10 + bob, PALETTE.flameYellow);
-  } else if (spec.itemId === 'horn') {
-    // Brass farm foghorn mounted forward above saddle
-    buf.fillRect(ox + 11, oy + 7 + bob, 8, 3, PALETTE.bootYellow);
-    buf.fillRect(ox + 19, oy + 5 + bob, 4, 7, PALETTE.bootYellowLight);
-    buf.fillRect(ox + 22, oy + 6 + bob, 2, 5, PALETTE.woodDeep);
+    buf.fillRect(padX + 2, oy + 17 + bob, ext + 4, 1, PALETTE.goggleRim);
+    buf.fillRect(padX + 2, oy + 19 + bob, ext + 4, 1, PALETTE.ironLight);
+    buf.fillRect(padX + 2, oy + 21 + bob, ext + 4, 1, PALETTE.goggleRim);
+    buf.fillRect(padX, oy + 16 + bob, 3, 7, PALETTE.ironMid);
+    buf.fillRect(padX, oy + 17 + bob, 1, 5, PALETTE.ironLight);
   } else if (spec.itemId === 'fan') {
-    // Spinning wooden tail windmill propeller mounted at rear
-    const spin = spec.frameIdx % 2 === 0;
-    buf.fillRect(ox + 3, oy + 15 + bob, 4, 3, PALETTE.ironMid);
-    if (spin) {
-      buf.fillRect(ox + 1, oy + 9 + bob, 3, 14, PALETTE.woodHighlight);
-      buf.fillRect(ox + 2, oy + 10 + bob, 1, 12, PALETTE.creamMid);
+    // Compact spinning 4-blade wooden pinwheel mounted on a short tail-boom behind rump
+    const hubX = ox + 3;
+    const hubY = oy + 17 + bob;
+    buf.fillRect(hubX, hubY - 1, 5, 3, PALETTE.ironMid);
+    const phase4 = f % 4;
+    if (phase4 === 0) {
+      buf.fillRect(hubX - 1, hubY - 6, 2, 13, PALETTE.woodHighlight);
+      buf.fillRect(hubX, hubY - 5, 1, 11, PALETTE.creamLight);
+    } else if (phase4 === 1) {
+      buf.fillRect(hubX - 2, hubY - 5, 3, 11, PALETTE.woodLight);
+      buf.fillRect(hubX - 1, hubY - 3, 2, 7, PALETTE.creamMid);
+    } else if (phase4 === 2) {
+      buf.fillRect(hubX - 2, hubY - 3, 3, 7, PALETTE.woodHighlight);
+      buf.fillRect(hubX - 3, hubY - 1, 4, 3, PALETTE.creamLight);
     } else {
-      buf.fillRect(ox + 1, oy + 12 + bob, 3, 8, PALETTE.woodLight);
-      buf.fillRect(ox + 0, oy + 14 + bob, 4, 4, PALETTE.creamLight);
+      buf.fillRect(hubX - 2, hubY - 5, 3, 11, PALETTE.woodHighlight);
+      buf.fillRect(hubX - 1, hubY - 2, 2, 5, PALETTE.creamLight);
     }
-  } else if (spec.itemId === 'anchor') {
-    // Heavy bolted iron ship anchor slung on rear flank
-    buf.fillRect(ox + 7, oy + 12 + bob, 2, 10, PALETTE.ironMid);
-    buf.fillRect(ox + 5, oy + 14 + bob, 6, 2, PALETTE.ironLight);
-    buf.fillRect(ox + 4, oy + 20 + bob, 8, 2, PALETTE.ironDark);
-    buf.fillRect(ox + 4, oy + 18 + bob, 2, 2, PALETTE.ironLight);
-    buf.fillRect(ox + 10, oy + 18 + bob, 2, 2, PALETTE.ironLight);
-  } else if (spec.itemId === 'balloon' && balloonActive) {
-    // Tied buoyant piggy balloon bobbing above saddle
-    const by = oy + 4 + (spec.frameIdx % 2 === 0 ? 0 : 1);
-    buf.drawLine(ox + 15, by + 4, ox + 15, oy + 13 + bob, PALETTE.creamMid);
-    buf.fillEllipse(ox + 15, by, 5, 4, PALETTE.barnRedLight);
-    buf.fillRect(ox + 13, by - 2, 2, 2, PALETTE.pigHighlight);
   }
 
-  // Burrowing dirt mound overlay across bottom hooves when tunneling underground!
+  // ---------------------------------------------------------------------------
+  // 4) CURLY PINK PIG TAIL (always visible on the rear-left!)
+  // ---------------------------------------------------------------------------
+  const tailX = ox + (isRollTuck ? 6 : 5);
+  const tailY = oy + 16 + bob + tailDy;
+  buf.set(tailX, tailY, PALETTE.pigShadow);
+  buf.set(tailX - 1, tailY - 1, PALETTE.pigPink);
+  buf.set(tailX, tailY - 2, PALETTE.pigHighlight);
+  buf.set(tailX + 1, tailY - 1, PALETTE.pigPink);
+
+  // ---------------------------------------------------------------------------
+  // 5) PLUMP, COZY CUTE PIG TORSO & HEAD (Protected sacred silhouette!)
+  // ---------------------------------------------------------------------------
+  const torsoRx = isRollTuck ? 7 : 8;
+  const torsoRy = isRollTuck ? 7 : 6;
+  const headX = ox + (isRollTuck ? 20 : 21) + headDx;
+  const headY = oy + 16 + bob + headDy;
+
+  buf.fillEllipse(ox + 14, oy + 17 + bob, torsoRx, torsoRy, PALETTE.pigPink);
+  buf.fillEllipse(headX, headY, 5, 5, PALETTE.pigPink);
+
+  // Warm top sunlight highlights along back & forehead
+  buf.fillEllipse(ox + 14, oy + 13 + bob, 6, 2, PALETTE.pigHighlight);
+  buf.fillEllipse(headX - 1, headY - 4, 3, 2, PALETTE.pigHighlight);
+
+  // Plump belly & cheek shading
+  buf.fillEllipse(ox + 14, oy + 21 + bob, 7, 2, PALETTE.pigShadow);
+  buf.fillEllipse(headX - 1, headY + 4, 4, 2, PALETTE.pigShadow);
+  buf.fillRect(ox + 10, oy + 22 + bob, 8, 1, PALETTE.pigDeep);
+
+  // Near-side legs drawn overlapping lower belly rim for true 3D depth!
+  if (spec.moveId !== 'pogo') {
+    drawLeg(ox + 11 + nhDx, oy + 22 + nhDy, false); // Near-Hind (Hind-Left)
+    drawLeg(ox + 20 + nfDx, oy + 22 + nfDy, false); // Near-Front (Front-Left)
+  }
+
+  // ---------------------------------------------------------------------------
+  // 6) CUTE PINK SNOUT (ALWAYS uncovered and unmistakably pink!)
+  // ---------------------------------------------------------------------------
+  const snoutX = headX + 4;
+  const snoutY = headY - 1;
+  buf.fillRect(snoutX, snoutY, 4, 4, PALETTE.pigPink);
+  buf.fillRect(snoutX, snoutY, 3, 1, PALETTE.pigHighlight);
+  buf.fillRect(snoutX, snoutY + 3, 4, 1, PALETTE.pigShadow);
+
+  // ---------------------------------------------------------------------------
+  // 7) FLOPPY PINK EARS (Front ear ALWAYS visible — never buried under helmets!)
+  // ---------------------------------------------------------------------------
+  const backEarX = headX - 4 + earDx;
+  const backEarY = headY - 6 + earDy;
+  const frontEarX = headX + earDx;
+  const frontEarY = headY - 6 + (earDy < 0 ? -1 : earDy > 0 ? 1 : 0);
+
+  // Back ear (drawn when not covered by small back cap)
+  if (spec.moveId !== 'roll' && spec.moveId !== 'burrow') {
+    buf.fillRect(backEarX, backEarY, 3, 3, PALETTE.pigPink);
+    buf.set(backEarX + 1, backEarY + 1, PALETTE.pigDeep);
+  }
+  // Front floppy pink ear — ALWAYS visible on ALL 8 moves!
+  buf.fillRect(frontEarX, frontEarY, 3, 3, PALETTE.pigHighlight);
+  buf.set(frontEarX + 1, frontEarY + 1, PALETTE.pigShadow);
+
+  // ---------------------------------------------------------------------------
+  // 8) SLIM, READABLE MOVE GEAR (All 8 Moves — keeping face, ear & pink belly clear!)
+  // ---------------------------------------------------------------------------
+  if (spec.moveId === 'trot') {
+    // Cozy knotted farm bandana around neck + fluttering ribbon tail
+    buf.fillRect(ox + 16, oy + 14 + bob, 4, 5, spec.accentHex);
+    buf.fillRect(ox + 17, oy + 14 + bob, 2, 1, spec.accentLightHex);
+    buf.fillRect(ox + 16, oy + 18 + bob, 4, 1, spec.accentDarkHex);
+    const flutter = f % 4 < 2 ? 0 : 1;
+    buf.fillRect(ox + 11, oy + 13 + bob + flutter, 5, 2, spec.accentHex);
+    buf.fillRect(ox + 9, oy + 14 + bob + flutter, 3, 1, spec.accentLightHex);
+  } else if (spec.moveId === 'rocket') {
+    // Slim bottle-rocket mounted cleanly along the upper rear saddle behind the ears
+    buf.fillRect(ox + 13, oy + 14 + bob, 1, 9, PALETTE.woodDark);
+    buf.fillRect(ox + 7, oy + 8 + bob, 10, 4, PALETTE.rocketWhite);
+    buf.fillRect(ox + 7, oy + 11 + bob, 10, 1, PALETTE.rocketGrey);
+    buf.fillRect(ox + 17, oy + 8 + bob, 3, 4, spec.accentHex);
+    buf.fillRect(ox + 20, oy + 9 + bob, 2, 2, spec.accentLightHex);
+    buf.fillRect(ox + 6, oy + 7 + bob, 2, 1, spec.accentHex);
+    buf.fillRect(ox + 6, oy + 12 + bob, 2, 1, spec.accentDarkHex);
+    buf.fillRect(ox + 5, oy + 9 + bob, 2, 2, PALETTE.ironDark);
+  } else if (spec.moveId === 'spring') {
+    // Neat slim saddle ribbon (hero visual is the bright yellow spring boots!)
+    buf.fillRect(ox + 12, oy + 12 + bob, 5, 4, spec.accentHex);
+    buf.fillRect(ox + 13, oy + 12 + bob, 3, 1, spec.accentLightHex);
+    buf.fillRect(ox + 13, oy + 14 + bob, 3, 1, PALETTE.bootYellow);
+  } else if (spec.moveId === 'roll') {
+    // Compact ribbed armadillo shell-cap curving along the UPPER BACK only —
+    // pink belly, pink snout, expressive eye, and front floppy ear remain 100% clear!
+    buf.fillEllipse(ox + 14, oy + 11 + bob, 7, 3, spec.accentHex);
+    buf.fillEllipse(ox + 14, oy + 10 + bob, 5, 2, spec.accentLightHex);
+    buf.fillRect(ox + 8, oy + 12 + bob, 12, 2, spec.accentDarkHex);
+    // Crisp center stripe & brass rivets on back shell
+    buf.fillRect(ox + 13, oy + 8 + bob, 2, 5, PALETTE.creamMid);
+    buf.set(ox + 10, oy + 12 + bob, PALETTE.ironLight);
+    buf.set(ox + 17, oy + 12 + bob, PALETTE.ironLight);
+    // Tiny slim chinstrap
+    buf.fillRect(headX - 2, headY + 2, 1, 3, PALETTE.woodDark);
+  } else if (spec.moveId === 'burrow') {
+    // Compact miner helmet perched cleanly behind the front floppy ear + tiny bright headlamp
+    buf.fillEllipse(headX - 3, headY - 6, 4, 3, spec.accentHex);
+    buf.fillRect(headX - 7, headY - 5, 8, 2, spec.accentDarkHex);
+    buf.fillRect(headX + 1, headY - 7, 3, 3, PALETTE.bootYellowLight);
+    buf.set(headX + 2, headY - 6, PALETTE.creamLight);
+    // Re-draw front floppy pink ear slightly overlapping helmet rim so it stays unmistakably cute!
+    buf.fillRect(frontEarX, frontEarY + 1, 3, 3, PALETTE.pigHighlight);
+    buf.set(frontEarX + 1, frontEarY + 2, PALETTE.pigShadow);
+  } else if (spec.moveId === 'wheel') {
+    // Compact spoked wooden side-cart wheel mounted LOW on rear-mid flank so torso & head stay pink!
+    const wx = ox + 13;
+    const wy = oy + 23 + bob;
+    buf.fillEllipse(wx, wy, 4, 4, PALETTE.woodDark);
+    buf.fillEllipse(wx, wy, 3, 3, PALETTE.woodHighlight);
+    buf.fillEllipse(wx, wy, 2, 2, PALETTE.woodDeep);
+    // Smooth 4-step rotating spokes across 8 frames
+    const spokePhase = f % 4;
+    if (spokePhase === 0) {
+      buf.fillRect(wx - 3, wy, 7, 1, PALETTE.woodLight);
+      buf.fillRect(wx, wy - 3, 1, 7, PALETTE.woodLight);
+    } else if (spokePhase === 1) {
+      buf.drawLine(wx - 3, wy - 1, wx + 3, wy + 1, PALETTE.woodLight);
+      buf.drawLine(wx - 1, wy + 3, wx + 1, wy - 3, PALETTE.woodLight);
+    } else if (spokePhase === 2) {
+      buf.drawLine(wx - 2, wy - 2, wx + 2, wy + 2, PALETTE.woodLight);
+      buf.drawLine(wx - 2, wy + 2, wx + 2, wy - 2, PALETTE.woodLight);
+    } else {
+      buf.drawLine(wx - 3, wy + 1, wx + 3, wy - 1, PALETTE.woodLight);
+      buf.drawLine(wx - 1, wy - 3, wx + 1, wy + 3, PALETTE.woodLight);
+    }
+    buf.fillRect(wx - 1, wy - 1, 3, 3, spec.accentHex);
+    buf.set(wx, wy, PALETTE.ironLight);
+    // Slim axle harness strap on back
+    buf.fillRect(wx, oy + 14 + bob, 2, 6, spec.accentDarkHex);
+  } else if (spec.moveId === 'pogo') {
+    // Slim colored sport headband tucked behind ears + neat back saddle
+    buf.fillRect(ox + 12, oy + 13 + bob, 5, 4, spec.accentHex);
+    buf.fillRect(ox + 13, oy + 13 + bob, 3, 1, spec.accentLightHex);
+    buf.fillRect(headX - 4, headY - 4, 6, 2, spec.accentHex);
+  } else if (spec.moveId === 'flap') {
+    // Cute compact cardboard farm wings hinged high on the UPPER BACK (never hides belly or face!)
+    const wingTipDy = isAirRise ? -6 : isAirFall ? -3 : FLAP_WING_OFFSETS[f]!;
+    const hingeX = ox + 14;
+    const hingeY = oy + 13 + bob;
+    // Tiny harness loop
+    buf.fillRect(hingeX - 1, hingeY, 3, 4, spec.accentHex);
+    // Articulated wing silhouette pivoting cleanly from upper shoulder
+    const tipX = ox + 6;
+    const tipY = hingeY + wingTipDy;
+    const wingPoly: Array<[number, number]> = [
+      [hingeX + 2, hingeY - 1],
+      [tipX + 1, tipY - 2],
+      [tipX, tipY + 2],
+      [hingeX + 1, hingeY + 2],
+    ];
+    buf.fillPolygon(wingPoly, PALETTE.hayMid);
+    buf.drawLine(hingeX + 1, hingeY - 1, tipX + 1, tipY - 1, PALETTE.hayLight);
+    buf.drawLine(Math.round((hingeX + tipX) * 0.5), Math.round((hingeY + tipY) * 0.5) - 1, Math.round((hingeX + tipX) * 0.5), Math.round((hingeY + tipY) * 0.5) + 2, PALETTE.woodDark);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 9) SLIM, NON-OCCLUDING ITEM GEAR (All remaining items in dedicated clean slots!)
+  // ---------------------------------------------------------------------------
+  if (spec.itemId === 'oil') {
+    // Neat little oil jug slung low on rear hip
+    buf.fillRect(ox + 7, oy + 16 + bob, 5, 6, PALETTE.oilMid);
+    buf.fillRect(ox + 8, oy + 17 + bob, 2, 3, PALETTE.oilLight);
+    buf.fillRect(ox + 8, oy + 15 + bob, 3, 1, PALETTE.woodLight);
+    if (f % 4 < 2) {
+      buf.fillRect(ox + 5, oy + 21 + bob, 2, 2, PALETTE.oilDark);
+    }
+  } else if (spec.itemId === 'glider') {
+    if (gliderOpen) {
+      // Crisp canvas & wood hang-glider floating cleanly OVERHEAD (y = 1..6) — zero face/ear overlap!
+      const gy = 2 + Math.min(0, bob);
+      buf.fillRect(ox + 5, gy, 24, 5, PALETTE.creamLight);
+      buf.fillRect(ox + 7, gy + 1, 20, 3, PALETTE.creamMid);
+      buf.fillRect(ox + 5, gy, 24, 1, PALETTE.woodLight);
+      buf.fillRect(ox + 12, gy + 1, 1, 4, PALETTE.woodMid);
+      buf.fillRect(ox + 21, gy + 1, 1, 4, PALETTE.woodMid);
+      // Slim wood struts down to upper back harness
+      buf.drawLine(ox + 13, gy + 5, ox + 13, oy + 12 + bob, PALETTE.woodDark);
+      buf.drawLine(ox + 19, gy + 5, ox + 17, oy + 12 + bob, PALETTE.woodDark);
+    } else {
+      // Compact folded cloth pack neatly tucked along rear upper back
+      buf.fillRect(ox + 8, oy + 9 + bob, 8, 3, PALETTE.creamMid);
+      buf.fillRect(ox + 9, oy + 9 + bob, 6, 1, PALETTE.creamLight);
+      buf.fillRect(ox + 8, oy + 11 + bob, 8, 1, PALETTE.woodLight);
+    }
+  } else if (spec.itemId === 'bumper') {
+    // Slim curved iron cowcatcher plow mounted LOW ON THE CHEST beneath the snout —
+    // pink snout, nostrils, smile & eye stay 100% unobstructed above it!
+    const px = snoutX + 1;
+    const py = snoutY + 4;
+    buf.fillRect(px, py, 3, 7, PALETTE.ironMid);
+    buf.fillRect(px + 2, py + 2, 2, 5, PALETTE.ironLight);
+    buf.fillRect(px + 1, py + 6, 4, 2, PALETTE.ironDark);
+    buf.set(px + 1, py + 1, PALETTE.creamMid);
+  } else if (spec.itemId === 'magnet') {
+    // Small U-magnet perched on a rear saddle bracket clearly BEHIND the ears!
+    buf.fillRect(ox + 11, oy + 6 + bob, 6, 2, PALETTE.barnRedLight);
+    buf.fillRect(ox + 11, oy + 10 + bob, 6, 2, PALETTE.barnRed);
+    buf.fillRect(ox + 10, oy + 7 + bob, 2, 4, PALETTE.barnRed);
+    buf.fillRect(ox + 17, oy + 6 + bob, 2, 2, PALETTE.ironLight);
+    buf.fillRect(ox + 17, oy + 10 + bob, 2, 2, PALETTE.ironLight);
+  } else if (spec.itemId === 'chili') {
+    // Cute curved red chili pepper tucked cleanly at the rear saddle hip
+    buf.fillRect(ox + 7, oy + 11 + bob, 6, 3, PALETTE.barnRedLight);
+    buf.fillRect(ox + 6, oy + 12 + bob, 3, 2, PALETTE.flameOrange);
+    buf.fillRect(ox + 13, oy + 10 + bob, 2, 2, PALETTE.grassBright);
+    buf.set(ox + 9, oy + 11 + bob, PALETTE.flameYellow);
+  } else if (spec.itemId === 'horn') {
+    // Small brass farm bugle perched neatly on upper back behind ears
+    buf.fillRect(ox + 9, oy + 8 + bob, 6, 2, PALETTE.bootYellow);
+    buf.fillRect(ox + 15, oy + 6 + bob, 3, 6, PALETTE.bootYellowLight);
+    buf.fillRect(ox + 17, oy + 7 + bob, 1, 4, PALETTE.woodDeep);
+  } else if (spec.itemId === 'anchor') {
+    // Neat compact iron anchor slung low on rear hip (torso & head stay pink!)
+    buf.fillRect(ox + 8, oy + 14 + bob, 2, 8, PALETTE.ironMid);
+    buf.fillRect(ox + 6, oy + 16 + bob, 6, 1, PALETTE.ironLight);
+    buf.fillRect(ox + 5, oy + 21 + bob, 8, 2, PALETTE.ironDark);
+    buf.fillRect(ox + 5, oy + 19 + bob, 2, 2, PALETTE.ironLight);
+    buf.fillRect(ox + 11, oy + 19 + bob, 2, 2, PALETTE.ironLight);
+  } else if (spec.itemId === 'balloon' && balloonActive) {
+    // Cheerful glossy farm-red balloon floating HIGH OVERHEAD on a crisp 1px taut string!
+    const by = 4 + (f % 4 < 2 ? 0 : 1);
+    buf.drawLine(ox + 14, by + 4, ox + 14, oy + 12 + bob, PALETTE.creamMid);
+    buf.fillEllipse(ox + 14, by, 5, 4, PALETTE.barnRedLight);
+    buf.fillRect(ox + 12, by - 2, 2, 2, PALETTE.pigHighlight);
+  }
+
+  // Animated churning dirt mound ripple across lower hooves during active Burrow!
   if (burrowing) {
-    buf.fillRect(ox + 6, oy + 23, 21, 5, PALETTE.mudMid);
-    buf.fillRect(ox + 8, oy + 21, 16, 3, PALETTE.mudLight);
-    buf.fillRect(ox + 5, oy + 26, 23, 3, PALETTE.mudDark);
+    const wave = f % 2;
+    buf.fillRect(ox + 6, oy + 24, 21, 4, PALETTE.mudMid);
+    buf.fillRect(ox + 8 + wave, oy + 22, 15, 3, PALETTE.mudLight);
+    buf.fillRect(ox + 5, oy + 27, 23, 3, PALETTE.mudDark);
   }
 
   // Crisp 1px Style A dark outline around the entire pig & gear
   buf.applyOutline(PALETTE.outline);
 
-  // Face details drawn cleanly over outline
-  buf.set(snoutX + 1, oy + 16 + bob, PALETTE.outline);
-  buf.set(snoutX + 3, oy + 16 + bob, PALETTE.outline);
+  // ---------------------------------------------------------------------------
+  // 10) CRISP EXPRESSIVE FACE DETAILS (Drawn cleanly OVER outline pass!)
+  // ---------------------------------------------------------------------------
+  // Nostrils on pink snout
+  buf.set(snoutX + 1, snoutY + 1, PALETTE.outline);
+  buf.set(snoutX + 3, snoutY + 1, PALETTE.outline);
 
-  if (spec.moveId === 'rocket') {
-    buf.fillRect(ox + 20, oy + 13 + bob, 6, 4, PALETTE.outline);
-    buf.fillRect(ox + 21, oy + 14 + bob, 4, 2, PALETTE.goggleBlueLight);
-    buf.set(ox + 21, oy + 14 + bob, PALETTE.creamLight);
-    buf.fillRect(ox + 16, oy + 14 + bob, 4, 1, PALETTE.woodDeep);
+  // Rosy cheek pixel
+  buf.set(headX + 1, headY + 2, PALETTE.pigShadow);
+
+  const eyeX = headX + 2;
+  const eyeY = headY - 2;
+
+  if (isDaze) {
+    // Cute comical startled/dizzy blink on overpass bonk or tumble!
+    if (f % 2 === 0) {
+      buf.fillRect(eyeX - 1, eyeY, 3, 3, PALETTE.creamLight);
+      buf.set(eyeX, eyeY + 1, PALETTE.outline);
+    } else {
+      buf.set(eyeX - 1, eyeY, PALETTE.outline);
+      buf.set(eyeX + 1, eyeY, PALETTE.outline);
+      buf.set(eyeX, eyeY + 1, PALETTE.outline);
+      buf.set(eyeX - 1, eyeY + 2, PALETTE.outline);
+      buf.set(eyeX + 1, eyeY + 2, PALETTE.outline);
+    }
+  } else if (spec.moveId === 'rocket') {
+    // Sleek small aviator goggles pushed slightly onto brow so cute face still reads!
+    buf.fillRect(eyeX - 1, eyeY - 1, 5, 3, PALETTE.outline);
+    buf.fillRect(eyeX, eyeY, 3, 1, PALETTE.goggleBlueLight);
+    buf.set(eyeX, eyeY, PALETTE.creamLight);
+    buf.fillRect(eyeX - 4, eyeY, 3, 1, PALETTE.woodDeep);
   } else {
-    const eyeX = ox + (isRoll ? 22 : 23);
-    const eyeY = oy + (isRoll ? 15 : 14);
-    buf.fillRect(eyeX, eyeY + bob, 2, 2, PALETTE.outline);
-    buf.set(eyeX, eyeY + bob, PALETTE.creamLight);
+    // Expressive dark pig eye with warm cream specular sparkle
+    buf.fillRect(eyeX, eyeY, 2, 2, PALETTE.outline);
+    buf.set(eyeX, eyeY, PALETTE.creamLight);
   }
 
-  buf.set(snoutX, oy + 19 + bob, PALETTE.outline);
+  // Cheeky pig smile pixel
+  buf.set(snoutX, snoutY + 4, PALETTE.outline);
 
   return buf;
 }
@@ -376,7 +727,7 @@ export function createRacerTexturePack(
   accentLightHex: string,
   accentDarkHex: string,
 ): RacerTexturePack {
-  const base = (frameIdx: number, extra?: Partial<PigRenderSpec>): Texture =>
+  const bake = (frameIdx: number, extra: Partial<PigRenderSpec> = {}): Texture =>
     makeNearestTex(
       renderPigLoadoutBuffer({
         moveId: loadout.moveId,
@@ -389,19 +740,55 @@ export function createRacerTexturePack(
       }),
     );
 
-  const altExtra: Partial<PigRenderSpec> =
+  const all8 = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+
+  const trotFrames = all8.map((f) => bake(f, { pose: 'trot' }));
+  const gallopFrames = all8.map((f) => bake(f, { pose: 'gallop' }));
+  const mudFrames = all8.map((f) => bake(f, { pose: 'mud' }));
+  const airRiseFrames = [0, 2].map((f) => bake(f, { pose: 'air_rise' }));
+  const airFallFrames = [0, 2].map((f) => bake(f, { pose: 'air_fall' }));
+  const slideFrame = bake(0, { pose: 'slide' });
+  const dazeFrames = [0, 1].map((f) => bake(f, { pose: 'daze' }));
+
+  const gliderFrames =
+    loadout.itemId === 'glider'
+      ? [0, 2, 4, 6].map((f) => bake(f, { pose: 'air_rise', gliderOpen: true }))
+      : [];
+  const coilSnapFrames =
+    loadout.itemId === 'coil'
+      ? [0, 2].map((f) => bake(f, { pose: 'air_rise', coilSnapping: true }))
+      : [];
+  const burrowFrames =
     loadout.moveId === 'burrow'
-      ? { burrowing: true }
-      : loadout.itemId === 'balloon'
-        ? { balloonActive: false }
-        : {};
+      ? [0, 1, 2, 3].map((f) => bake(f, { pose: 'burrow', burrowing: true }))
+      : [];
+  const rollTuckFrames =
+    loadout.moveId === 'roll'
+      ? [0, 1, 2, 3].map((f) => bake(f, { pose: 'roll_tuck' }))
+      : [];
+  const poppedTrotFrames =
+    loadout.itemId === 'balloon'
+      ? all8.map((f) => bake(f, { pose: 'trot', balloonActive: false }))
+      : [];
+  const poppedGallopFrames =
+    loadout.itemId === 'balloon'
+      ? all8.map((f) => bake(f, { pose: 'gallop', balloonActive: false }))
+      : [];
 
   return {
-    baseFrames: [0, 1, 2, 3].map((f) => base(f)),
-    leapFrame: base(1, { leaping: true }),
-    gliderFrames: [0, 2].map((f) => base(f, { gliderOpen: true })),
-    coilSnapFrame: base(1, { coilSnapping: true }),
-    altFrames: [0, 2].map((f) => base(f, altExtra)),
+    trotFrames,
+    gallopFrames,
+    mudFrames,
+    airRiseFrames,
+    airFallFrames,
+    slideFrame,
+    dazeFrames,
+    gliderFrames,
+    coilSnapFrames,
+    burrowFrames,
+    rollTuckFrames,
+    poppedTrotFrames,
+    poppedGallopFrames,
   };
 }
 

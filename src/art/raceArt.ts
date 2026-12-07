@@ -1,7 +1,190 @@
 import { Texture } from 'pixi.js';
 import { PALETTE } from '../palette';
 import { sampleHeightAt, type SurfaceKind, type TrackData } from '../race/TrackGenerator';
-import { drawPixelText, PixelBuffer } from './pixelBuffer';
+import { PixelBuffer } from './pixelBuffer';
+
+export type FarmBiomeId =
+  | 'golden_dusk'
+  | 'morning_meadow'
+  | 'autumn_orchard'
+  | 'country_overcast';
+
+export const FARM_BIOME_LIST: readonly FarmBiomeId[] = [
+  'golden_dusk',
+  'morning_meadow',
+  'autumn_orchard',
+  'country_overcast',
+] as const;
+
+/** Deterministically maps any track seed to one of the 4 handcrafted Style A rural farm biomes. */
+export function selectFarmBiome(seed: number): FarmBiomeId {
+  const idx = ((Math.trunc(seed) % FARM_BIOME_LIST.length) + FARM_BIOME_LIST.length) % FARM_BIOME_LIST.length;
+  return FARM_BIOME_LIST[idx]!;
+}
+
+interface BiomeSpec {
+  readonly id: FarmBiomeId;
+  readonly skyBands: readonly [string, string, string, string, string, string, string];
+  readonly cloudLight: string;
+  readonly cloudMid: string;
+  readonly cloudShadow: string;
+  readonly farHillRim: string;
+  readonly farHillBody: string;
+  readonly farHill2Rim: string;
+  readonly farHill2Body: string;
+  readonly midHillRim: string;
+  readonly midHillBody: string;
+  readonly midHillLow: string;
+  readonly nearBushDark: string;
+  readonly nearBushMid: string;
+  readonly nearBushLight: string;
+  readonly fenceLight: string;
+  readonly fenceDark: string;
+  readonly turfBright: string;
+  readonly turfLight: string;
+  readonly turfDark: string;
+  readonly soilTop: string;
+  readonly soilMid: string;
+  readonly soilDeep: string;
+  readonly soilAbyss: string;
+  readonly mudSheen: string;
+  readonly mudTop: string;
+  readonly mudDeep: string;
+  readonly streamFoam: string;
+  readonly streamMid: string;
+  readonly streamDeep: string;
+}
+
+const BIOME_SPECS: Record<FarmBiomeId, BiomeSpec> = {
+  golden_dusk: {
+    id: 'golden_dusk',
+    skyBands: ['#47566D', '#5D6E82', '#7B7786', '#A17A6B', '#C48E6A', '#DBA872', '#ECC88E'],
+    cloudLight: '#EBC8A4',
+    cloudMid: '#C49A84',
+    cloudShadow: '#8B7477',
+    farHillRim: '#83846C',
+    farHillBody: '#6E735E',
+    farHill2Rim: '#758253',
+    farHill2Body: '#5E6D45',
+    midHillRim: '#748E48',
+    midHillBody: '#5A753B',
+    midHillLow: '#486030',
+    nearBushDark: '#2E4022',
+    nearBushMid: '#3F562C',
+    nearBushLight: '#567038',
+    fenceLight: '#7D543A',
+    fenceDark: '#4D3221',
+    turfBright: PALETTE.grassBright,
+    turfLight: PALETTE.grassLight,
+    turfDark: PALETTE.grassDark,
+    soilTop: PALETTE.mudMid,
+    soilMid: PALETTE.woodDark,
+    soilDeep: PALETTE.mudDark,
+    soilAbyss: PALETTE.woodDeep,
+    mudSheen: '#B58972',
+    mudTop: PALETTE.mudDark,
+    mudDeep: PALETTE.mudDeep,
+    streamFoam: PALETTE.creamLight,
+    streamMid: PALETTE.goggleBlue,
+    streamDeep: PALETTE.goggleBlueDark,
+  },
+  morning_meadow: {
+    id: 'morning_meadow',
+    skyBands: ['#6B87A0', '#839FB5', '#A3B8C4', '#C8C8BE', '#E3C8AE', '#F0D6B8', '#F7E5C8'],
+    cloudLight: '#F8EED8',
+    cloudMid: '#DCC9B4',
+    cloudShadow: '#A9B4BE',
+    farHillRim: '#99ABB0',
+    farHillBody: '#81959A',
+    farHill2Rim: '#91A87C',
+    farHill2Body: '#768F68',
+    midHillRim: '#8BA857',
+    midHillBody: '#6D8D44',
+    midHillLow: '#577536',
+    nearBushDark: '#3A5328',
+    nearBushMid: '#517034',
+    nearBushLight: '#6F9144',
+    fenceLight: '#966A4A',
+    fenceDark: '#63432D',
+    turfBright: '#89AB52',
+    turfLight: '#678C3E',
+    turfDark: '#48682C',
+    soilTop: '#7B563A',
+    soilMid: '#64412B',
+    soilDeep: '#4E3321',
+    soilAbyss: '#3D2618',
+    mudSheen: '#CCAFA0',
+    mudTop: '#563926',
+    mudDeep: '#3E2719',
+    streamFoam: '#F8F0DC',
+    streamMid: '#5E92AD',
+    streamDeep: '#3E6A82',
+  },
+  autumn_orchard: {
+    id: 'autumn_orchard',
+    skyBands: ['#6F7B88', '#898F94', '#AAA091', '#C8B28E', '#DEC598', '#ECD6AA', '#F5E3BD'],
+    cloudLight: '#F5EBD2',
+    cloudMid: '#D8C5A5',
+    cloudShadow: '#A99C8C',
+    farHillRim: '#9D8C72',
+    farHillBody: '#86765E',
+    farHill2Rim: '#9A865B',
+    farHill2Body: '#7E6E4A',
+    midHillRim: '#94934A',
+    midHillBody: '#797A3C',
+    midHillLow: '#606230',
+    nearBushDark: '#4F3C22',
+    nearBushMid: '#7D512C',
+    nearBushLight: '#B06C35',
+    fenceLight: '#8E6444',
+    fenceDark: '#5B3D28',
+    turfBright: '#979E49',
+    turfLight: '#767F36',
+    turfDark: '#545B26',
+    soilTop: '#7A5132',
+    soilMid: '#613C24',
+    soilDeep: '#4B2D1B',
+    soilAbyss: '#382014',
+    mudSheen: '#C4AA88',
+    mudTop: '#533522',
+    mudDeep: '#3A2316',
+    streamFoam: '#F5E9CE',
+    streamMid: '#598499',
+    streamDeep: '#3B5C6E',
+  },
+  country_overcast: {
+    id: 'country_overcast',
+    skyBands: ['#3B4856', '#4A5969', '#5B6B7C', '#6D7E8E', '#80909E', '#93A2AE', '#A6B2BA'],
+    cloudLight: '#9FAAB3',
+    cloudMid: '#768592',
+    cloudShadow: '#515F6E',
+    farHillRim: '#627378',
+    farHillBody: '#4F5F65',
+    farHill2Rim: '#556B57',
+    farHill2Body: '#435847',
+    midHillRim: '#527344',
+    midHillBody: '#3F5D34',
+    midHillLow: '#314A29',
+    nearBushDark: '#20331D',
+    nearBushMid: '#2E4728',
+    nearBushLight: '#405E34',
+    fenceLight: '#685143',
+    fenceDark: '#3E2E26',
+    turfBright: '#618845',
+    turfLight: '#476A31',
+    turfDark: '#304A22',
+    soilTop: '#5C3E2B',
+    soilMid: '#493021',
+    soilDeep: '#382318',
+    soilAbyss: '#291911',
+    mudSheen: '#8695A1',
+    mudTop: '#3E271A',
+    mudDeep: '#2A1910',
+    streamFoam: '#CFD7DC',
+    streamMid: '#4D7387',
+    streamDeep: '#324E5E',
+  },
+};
 
 export interface TerrainChunk {
   readonly x: number;
@@ -17,9 +200,11 @@ export interface OverpassSpriteEntry {
 }
 
 export interface RaceEnvironmentArt {
+  readonly biome: FarmBiomeId;
   readonly sky: Texture;
   readonly farHills: Texture;
   readonly midHills: Texture;
+  readonly nearHills: Texture;
   readonly clouds: Texture[];
   readonly startBarn: Texture;
   readonly startGate: Texture;
@@ -43,67 +228,98 @@ function toNearestTex(buf: PixelBuffer): Texture {
 }
 
 /**
- * Clean flat-banded Style A dusk sky (ZERO speckled noise, ZERO CSS gradients).
+ * Clean 16-bit banded biome sky with subtle 2x2 Bayer dither seams (ZERO smooth gradients).
  */
-function buildCleanSkyTexture(): Texture {
+function buildBiomeSkyTexture(biome: BiomeSpec): Texture {
   const w = 64;
-  const h = 240;
+  const h = 460;
   const buf = new PixelBuffer(w, h);
-  const bands: ReadonlyArray<{ untilY: number; hex: string }> = [
-    { untilY: 66, hex: PALETTE.skyTop },
-    { untilY: 102, hex: PALETTE.skyBand1 },
-    { untilY: 132, hex: PALETTE.skyBand2 },
-    { untilY: 162, hex: PALETTE.skyBand3 },
-    { untilY: 190, hex: PALETTE.skyBand4 },
-    { untilY: 214, hex: PALETTE.skyBand5 },
-    { untilY: h, hex: PALETTE.skyHorizon },
+  const stops = [140, 175, 205, 235, 265, 295, h] as const;
+  const bayer2 = [
+    [0, 2],
+    [3, 1],
   ];
 
   for (let y = 0; y < h; y++) {
     let idx = 0;
-    while (idx < bands.length - 1 && y >= bands[idx]!.untilY) {
+    while (idx < stops.length - 1 && y >= stops[idx]!) {
       idx++;
     }
-    const hex = bands[idx]!.hex;
+    const curr = biome.skyBands[idx]!;
+    const prev = biome.skyBands[Math.max(0, idx - 1)]!;
+    const bandTop = idx === 0 ? 0 : stops[idx - 1]!;
+    const dist = y - bandTop;
+
     for (let x = 0; x < w; x++) {
+      let hex = curr;
+      if (idx > 0 && dist < 4) {
+        const threshold = (bayer2[y & 1]?.[x & 1] ?? 0) + 0.5;
+        if (dist < threshold) {
+          hex = prev;
+        }
+      }
       buf.set(x, y, hex);
     }
   }
   return toNearestTex(buf);
 }
 
-/** Clean flat-bottomed 16-bit dusk clouds with 3 crisp tones. */
-function buildCleanClouds(): Texture[] {
-  const specs = [
-    {
-      w: 72,
-      h: 20,
-      puffs: [
-        [18, 12, 13, 5],
-        [33, 9, 15, 7],
-        [49, 12, 12, 5],
-      ],
-    },
-    {
-      w: 54,
-      h: 15,
-      puffs: [
-        [15, 9, 10, 4],
-        [27, 7, 12, 5],
-        [39, 9, 10, 4],
-      ],
-    },
-  ];
+/** Biome-styled flat-bottomed 16-bit clouds (wider overcast banks for country_overcast). */
+function buildBiomeClouds(biome: BiomeSpec): Texture[] {
+  const isOvercast = biome.id === 'country_overcast';
+  const specs = isOvercast
+    ? [
+        {
+          w: 110,
+          h: 24,
+          puffs: [
+            [20, 14, 18, 6],
+            [44, 11, 22, 8],
+            [70, 12, 22, 7],
+            [92, 15, 16, 5],
+          ],
+        },
+        {
+          w: 84,
+          h: 18,
+          puffs: [
+            [18, 11, 15, 5],
+            [42, 9, 20, 6],
+            [66, 11, 15, 5],
+          ],
+        },
+      ]
+    : [
+        {
+          w: 76,
+          h: 20,
+          puffs: [
+            [18, 12, 14, 5],
+            [35, 9, 16, 7],
+            [53, 12, 14, 5],
+          ],
+        },
+        {
+          w: 56,
+          h: 15,
+          puffs: [
+            [15, 9, 11, 4],
+            [28, 7, 13, 5],
+            [41, 9, 10, 4],
+          ],
+        },
+      ];
+
   return specs.map((s) => {
     const buf = new PixelBuffer(s.w, s.h);
     for (const [cx, cy, rx, ry] of s.puffs) {
-      buf.fillEllipse(cx!, cy! + 2, rx!, ry!, PALETTE.cloudShadow);
+      buf.fillEllipse(cx!, cy! + 2, rx!, ry!, biome.cloudShadow);
     }
     for (const [cx, cy, rx, ry] of s.puffs) {
-      buf.fillEllipse(cx!, cy! + 1, rx! - 1, Math.max(2, ry! - 1), PALETTE.cloudMid);
+      buf.fillEllipse(cx!, cy! + 1, rx! - 1, Math.max(2, ry! - 1), biome.cloudMid);
     }
     for (const [cx, cy, rx, ry] of s.puffs) {
-      buf.fillEllipse(cx!, cy!, Math.max(2, rx! - 3), Math.max(2, ry! - 2), PALETTE.cloudLight);
+      buf.fillEllipse(cx!, cy!, Math.max(2, rx! - 3), Math.max(2, ry! - 2), biome.cloudLight);
     }
     for (let y = s.h - 4; y < s.h; y++) {
       for (let x = 0; x < s.w; x++) {
@@ -114,137 +330,553 @@ function buildCleanClouds(): Texture[] {
   });
 }
 
-function drawCleanPineSilhouette(buf: PixelBuffer, cx: number, baseY: number, height: number, fillHex: string, rimHex: string): void {
+function drawSoftOak(
+  buf: PixelBuffer,
+  cx: number,
+  baseY: number,
+  r: number,
+  colors: { trunk: string; dark: string; mid: string; light: string },
+): void {
+  const tw = Math.max(2, Math.round(r * 0.24));
+  const th = Math.max(5, Math.round(r * 0.68));
+  buf.fillRect(cx - Math.floor(tw / 2), baseY - th, tw, th + 2, colors.trunk);
+  const cy = baseY - th - Math.round(r * 0.35);
+
+  const lobes: ReadonlyArray<readonly [number, number, number, number]> = [
+    [cx - Math.round(r * 0.5), cy + Math.round(r * 0.14), Math.round(r * 0.56), Math.round(r * 0.44)],
+    [cx + Math.round(r * 0.48), cy + Math.round(r * 0.16), Math.round(r * 0.54), Math.round(r * 0.42)],
+    [cx, cy - Math.round(r * 0.3), Math.round(r * 0.64), Math.round(r * 0.48)],
+    [cx - Math.round(r * 0.2), cy - Math.round(r * 0.05), Math.round(r * 0.58), Math.round(r * 0.46)],
+  ];
+  for (const [lx, ly, rx, ry] of lobes) {
+    buf.fillEllipse(lx, ly + 1, rx, ry, colors.dark);
+  }
+  for (const [lx, ly, rx, ry] of lobes) {
+    buf.fillEllipse(lx - 1, ly - 1, Math.max(2, rx - 2), Math.max(2, ry - 2), colors.mid);
+  }
+  for (let i = 0; i < 3; i++) {
+    const [lx, ly, rx, ry] = lobes[i]!;
+    buf.fillEllipse(lx - 2, ly - 3, Math.max(2, rx - 4), Math.max(1, ry - 4), colors.light);
+  }
+}
+
+function drawSoftConifer(
+  buf: PixelBuffer,
+  cx: number,
+  baseY: number,
+  height: number,
+  widthScale: number,
+  colors: { trunk: string; dark: string; mid: string; light: string },
+): void {
+  const tw = Math.max(2, Math.floor(height * 0.1));
+  const th = Math.max(3, Math.floor(height * 0.16));
+  buf.fillRect(cx - Math.floor(tw / 2), baseY - th, tw, th + 1, colors.trunk);
+
   const tiers = 4;
-  for (let t = 0; t < tiers; t++) {
-    const frac = t / tiers;
+  for (let t = tiers - 1; t >= 0; t--) {
+    const frac = t / (tiers - 1);
     const top = Math.round(baseY - height + frac * height * 0.56);
-    const bot = Math.round(top + height * 0.36);
-    const hw = Math.round(3 + frac * height * 0.34);
+    const bot = Math.round(top + height * 0.34);
+    const hw = Math.max(3, Math.round((2.5 + frac * height * 0.3) * widthScale));
     buf.fillPolygon(
       [
         [cx, top],
-        [cx - hw, bot],
-        [cx + hw, bot],
+        [cx - hw, bot - 1],
+        [cx, bot + 1],
+        [cx + hw, bot - 1],
       ],
-      fillHex,
+      colors.dark,
+    );
+    buf.fillPolygon(
+      [
+        [cx, top],
+        [cx - hw + 1, bot - 1],
+        [cx + Math.round(hw * 0.3), bot - 1],
+      ],
+      colors.mid,
     );
     buf.fillPolygon(
       [
         [cx, top + 1],
-        [cx - hw + 1, bot - 1],
-        [cx - 1, bot - 1],
+        [cx - hw + 2, bot - 2],
+        [cx - 1, bot - 2],
       ],
-      rimHex,
+      colors.light,
     );
   }
 }
 
+function drawDistantBarnAndSilo(
+  buf: PixelBuffer,
+  x: number,
+  baseY: number,
+  wallHex: string,
+  roofHex: string,
+  siloHex: string,
+  litWindows = false,
+): void {
+  // Silo
+  buf.fillRect(x + 25, baseY - 22, 8, 22, siloHex);
+  buf.fillEllipse(x + 29, baseY - 22, 4, 3, roofHex);
+  // Gambrel barn
+  buf.fillPolygon(
+    [
+      [x, baseY - 10],
+      [x + 5, baseY - 16],
+      [x + 12, baseY - 20],
+      [x + 19, baseY - 16],
+      [x + 24, baseY - 10],
+      [x + 24, baseY],
+      [x, baseY],
+    ],
+    wallHex,
+  );
+  // Roof silhouette edge
+  buf.fillPolygon(
+    [
+      [x - 1, baseY - 10],
+      [x + 5, baseY - 17],
+      [x + 12, baseY - 21],
+      [x + 19, baseY - 17],
+      [x + 25, baseY - 10],
+      [x + 22, baseY - 10],
+      [x + 12, baseY - 18],
+      [x + 2, baseY - 10],
+    ],
+    roofHex,
+  );
+  if (litWindows) {
+    buf.fillRect(x + 10, baseY - 13, 4, 3, PALETTE.bootYellowLight);
+    buf.fillRect(x + 5, baseY - 6, 3, 3, PALETTE.bootYellow);
+    buf.fillRect(x + 15, baseY - 6, 3, 3, PALETTE.bootYellow);
+  }
+}
+
+function drawDistantCottage(
+  buf: PixelBuffer,
+  x: number,
+  baseY: number,
+  wallHex: string,
+  roofHex: string,
+  lit: boolean,
+): void {
+  // Chimney
+  buf.fillRect(x + 16, baseY - 20, 3, 8, roofHex);
+  // House body
+  buf.fillRect(x + 2, baseY - 10, 18, 10, wallHex);
+  // Pitched roof
+  buf.fillPolygon(
+    [
+      [x, baseY - 10],
+      [x + 11, baseY - 18],
+      [x + 22, baseY - 10],
+    ],
+    roofHex,
+  );
+  if (lit) {
+    // Cozy glowing golden farmhouse window pixels against overcast sky!
+    buf.fillRect(x + 5, baseY - 7, 3, 3, PALETTE.bootYellowLight);
+    buf.fillRect(x + 13, baseY - 7, 4, 3, PALETTE.bootYellowLight);
+    buf.set(x + 6, baseY - 6, '#FFF0B8');
+    buf.set(x + 14, baseY - 6, '#FFF0B8');
+    // Subtle chimney smoke puff
+    buf.fillEllipse(x + 18, baseY - 24, 3, 2, '#99A5AE', 140);
+    buf.fillEllipse(x + 21, baseY - 28, 4, 2, '#99A5AE', 100);
+  }
+}
+
+function drawDistantWindmill(buf: PixelBuffer, cx: number, baseY: number, hex: string, sailHex: string): void {
+  buf.drawLine(cx - 2, baseY - 24, cx - 6, baseY, hex, 1);
+  buf.drawLine(cx + 2, baseY - 24, cx + 6, baseY, hex, 1);
+  buf.fillRect(cx - 4, baseY - 15, 9, 1, hex);
+  buf.fillRect(cx - 5, baseY - 8, 11, 1, hex);
+  const hy = baseY - 25;
+  buf.drawLine(cx - 10, hy - 10, cx + 10, hy + 10, hex, 1);
+  buf.drawLine(cx - 10, hy + 10, cx + 10, hy - 10, hex, 1);
+  buf.fillRect(cx - 9, hy - 8, 4, 3, sailHex);
+  buf.fillRect(cx + 6, hy + 5, 4, 3, sailHex);
+  buf.fillRect(cx + 5, hy - 9, 3, 4, sailHex);
+  buf.fillRect(cx - 8, hy + 5, 3, 4, sailHex);
+}
+
+function drawHayrick(buf: PixelBuffer, cx: number, baseY: number, lightHex: string, midHex: string, darkHex: string): void {
+  // Traditional domed meadow haystack
+  buf.fillEllipse(cx, baseY - 6, 13, 8, darkHex);
+  buf.fillEllipse(cx - 1, baseY - 8, 11, 7, midHex);
+  buf.fillEllipse(cx - 3, baseY - 10, 7, 4, lightHex);
+  // Wooden pole peaking slightly above stack
+  buf.fillRect(cx, baseY - 17, 1, 5, PALETTE.woodDark);
+}
+
+function drawCiderCrate(buf: PixelBuffer, x: number, baseY: number, woodLit: string, woodDark: string, appleHex: string): void {
+  buf.fillRect(x, baseY - 9, 11, 9, woodDark);
+  buf.fillRect(x + 1, baseY - 8, 9, 2, woodLit);
+  buf.fillRect(x + 1, baseY - 5, 9, 2, woodLit);
+  buf.fillRect(x + 1, baseY - 2, 9, 1, woodLit);
+  // Tiny apples peeking over crate rim
+  buf.fillRect(x + 2, baseY - 10, 2, 2, appleHex);
+  buf.fillRect(x + 5, baseY - 11, 2, 2, appleHex);
+  buf.fillRect(x + 8, baseY - 10, 2, 2, '#D99E38');
+}
+
 /**
- * Tileable far parallax ridge (512x160): clean rolling hills + distant barn & silo silhouettes.
- * Zero random noise speckles — crisp 2-tone silhouette discipline.
+ * Tileable FAR parallax layer (512x160): soft atmospheric hill ranges + biome landmarks.
+ * Soft muted contrast so foreground pigs and hazards always read cleanly.
  */
-function buildFarParallaxTexture(): Texture {
+function buildFarParallaxTexture(biome: BiomeSpec): Texture {
   const w = 512;
   const h = 160;
   const buf = new PixelBuffer(w, h);
 
-  // Far misty hill range (periodic over 512px)
-  for (let x = 0; x < w; x++) {
+  const farRidgeAt = (x: number): number => {
     const rad = (x / w) * Math.PI * 2;
-    const ridgeY = Math.round(52 + Math.sin(rad * 2) * 14 + Math.cos(rad * 3 + 0.8) * 7);
-    for (let y = ridgeY; y < h; y++) {
-      buf.set(x, y, y < ridgeY + 2 ? '#7C8269' : PALETTE.hillFar);
+    return Math.round(54 + Math.sin(rad * 2) * 14 + Math.cos(rad * 3 + 0.8) * 7);
+  };
+
+  // Golden Dusk warm sun glow peeking behind distant saddle
+  if (biome.id === 'golden_dusk') {
+    buf.fillEllipse(340, 44, 24, 24, '#F0CE90', 90);
+    buf.fillEllipse(340, 44, 15, 15, '#F5DDA8', 150);
+  }
+
+  // Far ridge range
+  for (let x = 0; x < w; x++) {
+    const ry = farRidgeAt(x);
+    for (let y = ry; y < h; y++) {
+      buf.set(x, y, y < ry + 2 ? biome.farHillRim : biome.farHillBody);
     }
   }
 
-  // Distant barn + silo silhouette on far hill
-  const barnX = 148;
-  const barnY = 44;
-  // Silo
-  buf.fillRect(barnX + 26, barnY - 6, 8, 22, '#545C46');
-  buf.fillEllipse(barnX + 30, barnY - 6, 4, 3, '#545C46');
-  // Gambrel silhouette
-  buf.fillPolygon(
-    [
-      [barnX, barnY + 8],
-      [barnX + 5, barnY + 1],
-      [barnX + 13, barnY - 3],
-      [barnX + 21, barnY + 1],
-      [barnX + 25, barnY + 8],
-      [barnX + 25, barnY + 18],
-      [barnX, barnY + 18],
-    ],
-    '#545C46',
-  );
+  // Biome-specific distant ridge landmarks
+  if (biome.id === 'golden_dusk') {
+    drawDistantBarnAndSilo(buf, 138, farRidgeAt(150) + 4, '#565A48', '#474A3C', '#5E6350');
+    drawDistantWindmill(buf, 398, farRidgeAt(398) + 2, '#535847', '#998972');
+  } else if (biome.id === 'morning_meadow') {
+    // Scattered muted red farm barns on the distant sunrise hills
+    drawDistantBarnAndSilo(buf, 118, farRidgeAt(130) + 5, '#965A52', '#7A6454', '#8B877A');
+    drawDistantBarnAndSilo(buf, 366, farRidgeAt(378) + 5, '#8F5750', '#736052', '#827E74');
+  } else if (biome.id === 'autumn_orchard') {
+    drawDistantBarnAndSilo(buf, 206, farRidgeAt(218) + 4, '#7A5442', '#5F4536', '#8B7356');
+    // Distant warm gold/rust orchard clusters on far hill
+    for (const [tx, r] of [
+      [58, 9],
+      [74, 11],
+      [338, 10],
+      [356, 12],
+      [452, 10],
+    ] as const) {
+      drawSoftOak(buf, tx, farRidgeAt(tx) + 4, r, {
+        trunk: '#5E4B39',
+        dark: '#82553B',
+        mid: '#A26D44',
+        light: '#C28D52',
+      });
+    }
+  } else if (biome.id === 'country_overcast') {
+    // Cozy distant lit farmhouses & cottages with glowing warm windows!
+    drawDistantCottage(buf, 112, farRidgeAt(122) + 4, '#465258', '#364147', true);
+    drawDistantBarnAndSilo(buf, 278, farRidgeAt(290) + 5, '#4A5154', '#384045', '#525C61', true);
+    drawDistantCottage(buf, 424, farRidgeAt(434) + 4, '#445056', '#343F45', true);
+  }
 
-  // Second rolling olive ridge in front with pine cluster silhouettes
-  for (let x = 0; x < w; x++) {
-    const rad = (x / w) * Math.PI * 2;
-    const ridgeY = Math.round(78 + Math.sin(rad * 2 + 1.9) * 12 + Math.cos(rad * 4) * 4);
-    for (let y = ridgeY; y < h; y++) {
-      buf.set(x, y, y < ridgeY + 3 ? PALETTE.grassLight : PALETTE.hillMid);
+  // Morning Meadow gentle low mist bands floating between far & second ridge!
+  if (biome.id === 'morning_meadow') {
+    for (let x = 0; x < w; x++) {
+      const mistTop = Math.round(70 + Math.sin((x / w) * Math.PI * 4) * 3);
+      for (let y = mistTop; y < mistTop + 14; y++) {
+        const a = y < mistTop + 5 ? 110 : y < mistTop + 10 ? 150 : 90;
+        buf.set(x, y, '#F2E5CF', a);
+      }
     }
   }
 
-  const pineXs = [32, 46, 62, 260, 276, 294, 310, 422, 438, 456];
-  for (let i = 0; i < pineXs.length; i++) {
-    const px = pineXs[i]!;
-    const rad = (px / w) * Math.PI * 2;
-    const gy = Math.round(78 + Math.sin(rad * 2 + 1.9) * 12 + Math.cos(rad * 4) * 4) + 3;
-    drawCleanPineSilhouette(buf, px, gy, 18 + (i % 3) * 5, PALETTE.pineMid, PALETTE.pineLight);
+  // Second rolling far-mid hill range
+  const secondRidgeAt = (x: number): number => {
+    const rad = (x / w) * Math.PI * 2;
+    return Math.round(82 + Math.sin(rad * 2 + 1.9) * 11 + Math.cos(rad * 4) * 4);
+  };
+  for (let x = 0; x < w; x++) {
+    const ry = secondRidgeAt(x);
+    for (let y = ry; y < h; y++) {
+      buf.set(x, y, y < ry + 2 ? biome.farHill2Rim : biome.farHill2Body);
+    }
+  }
+
+  // Soft distant woodland clusters on the second ridge
+  const treeClusters =
+    biome.id === 'autumn_orchard'
+      ? [
+          { x: 36, type: 'oak', s: 10, c: { trunk: '#5C4430', dark: '#7D422E', mid: '#A35834', light: '#C8783E' } },
+          { x: 56, type: 'oak', s: 12, c: { trunk: '#5C4430', dark: '#8A672F', mid: '#B38838', light: '#D4AA4A' } },
+          { x: 266, type: 'oak', s: 11, c: { trunk: '#5C4430', dark: '#864830', mid: '#AE6138', light: '#CE8244' } },
+          { x: 286, type: 'oak', s: 9, c: { trunk: '#5C4430', dark: '#7A6B32', mid: '#9C8C3D', light: '#BDB04E' } },
+          { x: 432, type: 'oak', s: 12, c: { trunk: '#5C4430', dark: '#87442E', mid: '#AE5A35', light: '#D17D42' } },
+        ]
+      : [
+          { x: 34, type: 'pine', s: 20, c: { trunk: '#463C30', dark: '#3D5037', mid: '#4D6342', light: '#61794F' } },
+          { x: 54, type: 'oak', s: 11, c: { trunk: '#463C30', dark: '#3F5438', mid: '#526A45', light: '#6A8354' } },
+          { x: 264, type: 'oak', s: 12, c: { trunk: '#463C30', dark: '#3E5238', mid: '#506744', light: '#668052' } },
+          { x: 288, type: 'pine', s: 23, c: { trunk: '#463C30', dark: '#384B33', mid: '#485E3F', light: '#5E764D' } },
+          { x: 426, type: 'pine', s: 21, c: { trunk: '#463C30', dark: '#3B4D35', mid: '#4C6241', light: '#60784E' } },
+          { x: 446, type: 'oak', s: 10, c: { trunk: '#463C30', dark: '#3F5337', mid: '#516944', light: '#698253' } },
+        ];
+
+  for (const t of treeClusters) {
+    const gy = secondRidgeAt(t.x) + 3;
+    if (t.type === 'oak') {
+      drawSoftOak(buf, t.x, gy, t.s, t.c);
+    } else {
+      drawSoftConifer(buf, t.x, gy, t.s, 0.95, t.c);
+    }
   }
 
   return toNearestTex(buf);
 }
 
 /**
- * Tileable mid parallax pasture (512x150): clean layered meadow hills + split-rail fence posts.
+ * Tileable MID parallax layer (512x150): handcrafted biome farm landmarks
+ * (windmills, hayricks, autumn orchard rows, dry-stone walls, lit cottages, oak/pine clusters).
  */
-function buildMidParallaxTexture(): Texture {
+function buildMidParallaxTexture(biome: BiomeSpec): Texture {
   const w = 512;
   const h = 150;
   const buf = new PixelBuffer(w, h);
 
   const ridgeAt = (x: number): number => {
     const rad = (x / w) * Math.PI * 2;
-    return Math.round(54 + Math.sin(rad * 2 + 0.5) * 10 + Math.cos(rad * 3 - 0.6) * 5);
+    return Math.round(58 + Math.sin(rad * 2 + 0.5) * 10 + Math.cos(rad * 3 - 0.6) * 5);
   };
 
   for (let x = 0; x < w; x++) {
     const gy = ridgeAt(x);
     for (let y = gy; y < h; y++) {
-      const hex = y < gy + 3 ? PALETTE.grassLight : y < gy + 26 ? PALETTE.grassMid : PALETTE.grassDark;
+      const hex = y < gy + 3 ? biome.midHillRim : y < gy + 28 ? biome.midHillBody : biome.midHillLow;
       buf.set(x, y, hex);
     }
   }
 
-  // Clean repeating distant pasture split-rail wooden fence along the ridge
-  for (let x = 0; x < w; x++) {
-    const gy = ridgeAt(x);
-    buf.set(x, gy - 6, PALETTE.woodDark);
-    buf.set(x, gy - 5, PALETTE.woodDeep);
-    buf.set(x, gy - 3, PALETTE.woodDark);
-    buf.set(x, gy - 2, PALETTE.woodDeep);
-  }
-  for (let x = 16; x < w; x += 32) {
-    const gy = ridgeAt(x);
-    buf.fillRect(x - 1, gy - 9, 3, 11, PALETTE.woodDeep);
-    buf.fillRect(x, gy - 9, 1, 10, PALETTE.woodLight);
+  // Biome-specific mid-ground fence OR dry-stone wall
+  if (biome.id === 'autumn_orchard') {
+    // Weathered low dry-stone field wall running smoothly along the orchard slope
+    for (let x = 0; x < w; x++) {
+      const gy = ridgeAt(x);
+      buf.fillRect(x, gy - 6, 1, 7, '#645D54');
+      const stoneTop = (Math.floor(x / 7) % 2 === 0 ? 0 : 1);
+      buf.set(x, gy - 6 + stoneTop, '#9A9182');
+      buf.set(x, gy - 5 + stoneTop, '#827A6E');
+      if (x % 7 === 0) buf.fillRect(x, gy - 5, 1, 5, '#4A443D');
+      if ((x + 3) % 9 === 0) buf.set(x, gy - 2, '#4A443D');
+    }
+    // Stacked wooden cider crates along the stone wall
+    for (const cx of [144, 158, 396]) {
+      const gy = ridgeAt(cx) + 1;
+      drawCiderCrate(buf, cx, gy, '#A8744B', '#5F3B24', '#B4493E');
+    }
+  } else {
+    // Classic rustic split-rail pasture fence
+    for (let x = 0; x < w; x++) {
+      const gy = ridgeAt(x);
+      buf.set(x, gy - 6, biome.fenceLight);
+      buf.set(x, gy - 5, biome.fenceDark);
+      buf.set(x, gy - 3, biome.fenceLight);
+      buf.set(x, gy - 2, biome.fenceDark);
+    }
+    for (let x = 16; x < w; x += 32) {
+      const gy = ridgeAt(x);
+      buf.fillRect(x - 1, gy - 9, 3, 11, biome.fenceDark);
+      buf.fillRect(x, gy - 9, 1, 10, biome.fenceLight);
+    }
   }
 
-  // Clean mid-distance pine tree clusters
-  const treeXs = [92, 110, 354, 372, 392];
-  for (let i = 0; i < treeXs.length; i++) {
-    const tx = treeXs[i]!;
-    const gy = ridgeAt(tx) + 2;
-    drawCleanPineSilhouette(buf, tx, gy, 28 + (i % 2) * 8, PALETTE.pineDark, PALETTE.pineMid);
+  // Biome-specific mid-ground hero landmarks & varied tree groves
+  if (biome.id === 'golden_dusk') {
+    drawDistantWindmill(buf, 198, ridgeAt(198) + 2, '#4E3929', '#C8AF8A');
+    drawSoftOak(buf, 88, ridgeAt(88) + 3, 16, {
+      trunk: '#4E3524',
+      dark: '#314526',
+      mid: '#445E2F',
+      light: '#64803E',
+    });
+    drawSoftConifer(buf, 114, ridgeAt(114) + 3, 30, 0.96, {
+      trunk: '#3E2B1E',
+      dark: '#263822',
+      mid: '#344B2B',
+      light: '#496336',
+    });
+    drawSoftOak(buf, 344, ridgeAt(344) + 3, 18, {
+      trunk: '#4E3524',
+      dark: '#314526',
+      mid: '#445E2F',
+      light: '#64803E',
+    });
+    drawSoftConifer(buf, 374, ridgeAt(374) + 3, 34, 1.06, {
+      trunk: '#3E2B1E',
+      dark: '#263822',
+      mid: '#344B2B',
+      light: '#496336',
+    });
+    drawSoftOak(buf, 402, ridgeAt(402) + 3, 13, {
+      trunk: '#4E3524',
+      dark: '#314526',
+      mid: '#445E2F',
+      light: '#64803E',
+    });
+  } else if (biome.id === 'morning_meadow') {
+    // Stacked golden hayricks + leafy morning oaks + distant red barn
+    drawHayrick(buf, 168, ridgeAt(168) + 3, '#E8C87A', '#C9A14E', '#987431');
+    drawHayrick(buf, 196, ridgeAt(196) + 4, '#E8C87A', '#C9A14E', '#987431');
+    drawHayrick(buf, 434, ridgeAt(434) + 3, '#E8C87A', '#C9A14E', '#987431');
+    drawSoftOak(buf, 78, ridgeAt(78) + 3, 18, {
+      trunk: '#5E422E',
+      dark: '#3C582B',
+      mid: '#567838',
+      light: '#789C4A',
+    });
+    drawSoftOak(buf, 108, ridgeAt(108) + 3, 14, {
+      trunk: '#5E422E',
+      dark: '#3C582B',
+      mid: '#567838',
+      light: '#789C4A',
+    });
+    drawSoftOak(buf, 324, ridgeAt(324) + 3, 19, {
+      trunk: '#5E422E',
+      dark: '#3C582B',
+      mid: '#567838',
+      light: '#789C4A',
+    });
+    drawSoftOak(buf, 358, ridgeAt(358) + 3, 15, {
+      trunk: '#5E422E',
+      dark: '#3C582B',
+      mid: '#567838',
+      light: '#789C4A',
+    });
+  } else if (biome.id === 'autumn_orchard') {
+    // Rust, burnt-orange & harvest-gold orchard trees in rhythmic rows
+    const orchardPalette = [
+      { trunk: '#593A26', dark: '#783324', mid: '#A64A31', light: '#CB6A40' }, // Rust red
+      { trunk: '#593A26', dark: '#8A4E22', mid: '#BF7034', light: '#DF9445' }, // Burnt orange
+      { trunk: '#593A26', dark: '#8B6824', mid: '#BA9035', light: '#DFB952' }, // Harvest gold
+    ] as const;
+    const orchardXs = [62, 102, 224, 264, 304, 352, 444, 482];
+    for (let i = 0; i < orchardXs.length; i++) {
+      const tx = orchardXs[i]!;
+      const col = orchardPalette[i % orchardPalette.length]!;
+      drawSoftOak(buf, tx, ridgeAt(tx) + 3, 14 + (i % 3) * 2, col);
+    }
+  } else if (biome.id === 'country_overcast') {
+    // Cozy warm-lit farm cottage + lush mossy oaks & dark pines
+    drawDistantCottage(buf, 226, ridgeAt(236) + 2, '#535A5C', '#3A4044', true);
+    drawSoftConifer(buf, 74, ridgeAt(74) + 3, 34, 0.92, {
+      trunk: '#33271F',
+      dark: '#20331F',
+      mid: '#2E472A',
+      light: '#405E36',
+    });
+    drawSoftOak(buf, 104, ridgeAt(104) + 3, 17, {
+      trunk: '#3E3026',
+      dark: '#243820',
+      mid: '#344F2B',
+      light: '#486938',
+    });
+    drawSoftOak(buf, 344, ridgeAt(344) + 3, 18, {
+      trunk: '#3E3026',
+      dark: '#243820',
+      mid: '#344F2B',
+      light: '#486938',
+    });
+    drawSoftConifer(buf, 376, ridgeAt(376) + 3, 36, 1.04, {
+      trunk: '#33271F',
+      dark: '#20331F',
+      mid: '#2E472A',
+      light: '#405E36',
+    });
+    drawSoftConifer(buf, 400, ridgeAt(400) + 3, 27, 0.88, {
+      trunk: '#33271F',
+      dark: '#20331F',
+      mid: '#2E472A',
+      light: '#405E36',
+    });
   }
 
   return toNearestTex(buf);
 }
 
-/** Side-view starting red barn behind the paddock start line. */
+/**
+ * Tileable NEAR parallax layer (512x110): soft-contrast hedgerows, fences, cider crates & knolls
+ * scrolling behind the bold #241712-outlined foreground track for true multi-layer depth.
+ */
+function buildNearParallaxTexture(biome: BiomeSpec): Texture {
+  const w = 512;
+  const h = 110;
+  const buf = new PixelBuffer(w, h);
+
+  const groundAt = (x: number): number => {
+    const rad = (x / w) * Math.PI * 2;
+    return Math.round(52 + Math.sin(rad * 3 + 1.1) * 6 + Math.cos(rad * 2) * 4);
+  };
+
+  // Soft low hedgerow foliage mounds (no black outlines so foreground track & pigs pop!)
+  const bushXs = [26, 56, 152, 184, 294, 326, 442, 474];
+  for (let i = 0; i < bushXs.length; i++) {
+    const bx = bushXs[i]!;
+    const gy = groundAt(bx);
+    const rx = 16 + (i % 3) * 4;
+    const ry = 9 + (i % 2) * 3;
+    buf.fillEllipse(bx, gy - 2, rx, ry, biome.nearBushDark);
+    buf.fillEllipse(bx - 2, gy - 4, rx - 3, ry - 2, biome.nearBushMid);
+    buf.fillEllipse(bx - 4, gy - 6, Math.max(4, rx - 8), Math.max(2, ry - 5), biome.nearBushLight);
+  }
+
+  // Continuous soft pasture skirt below hedgerows
+  for (let x = 0; x < w; x++) {
+    const gy = groundAt(x);
+    for (let y = gy; y < h; y++) {
+      buf.set(x, y, y < gy + 4 ? biome.nearBushMid : biome.nearBushDark);
+    }
+  }
+
+  // Near rustic fence / stone wall accents
+  if (biome.id === 'autumn_orchard') {
+    for (let x = 82; x < 144; x++) {
+      const gy = groundAt(x);
+      buf.fillRect(x, gy - 8, 1, 9, '#5E564E');
+      buf.set(x, gy - 8, '#8C8376');
+      if (x % 8 === 0) buf.fillRect(x, gy - 7, 1, 7, '#453F39');
+    }
+    drawCiderCrate(buf, 232, groundAt(232) + 1, '#9E6B44', '#563520', '#A84439');
+    drawCiderCrate(buf, 244, groundAt(244) + 1, '#9E6B44', '#563520', '#CF9636');
+    drawCiderCrate(buf, 237, groundAt(237) - 8, '#9E6B44', '#563520', '#B4493E');
+  } else {
+    // Partial wooden pasture rails in two cozy breaks across the 512px loop
+    for (const [sx, ex] of [
+      [80, 142],
+      [352, 424],
+    ] as const) {
+      for (let x = sx; x <= ex; x++) {
+        const gy = groundAt(x);
+        buf.fillRect(x, gy - 9, 1, 2, biome.fenceLight);
+        buf.fillRect(x, gy - 5, 1, 2, biome.fenceDark);
+      }
+      for (let px = sx + 4; px <= ex - 2; px += 22) {
+        const gy = groundAt(px);
+        buf.fillRect(px - 1, gy - 12, 3, 14, biome.fenceDark);
+        buf.fillRect(px, gy - 12, 1, 13, biome.fenceLight);
+      }
+    }
+  }
+
+  // Morning Meadow subtle low mist ribbon tucked along the near pasture
+  if (biome.id === 'morning_meadow') {
+    for (let x = 0; x < w; x++) {
+      const my = groundAt(x) + 4;
+      buf.fillRect(x, my, 1, 5, '#EFE2CA', 55);
+    }
+  }
+
+  return toNearestTex(buf);
+}
+
+/** Side-view starting red barn behind the paddock start line (clean shingled roof, zero text!). */
 function buildStartBarnTexture(): Texture {
   const w = 136;
   const h = 104;
@@ -252,7 +884,6 @@ function buildStartBarnTexture(): Texture {
 
   // Main barn red body
   buf.fillRect(10, 44, 114, 58, PALETTE.barnRed);
-  // Clean vertical plank lines (no random speckles!)
   for (let x = 16; x < 122; x += 7) {
     buf.drawLine(x, 44, x, 101, PALETTE.barnRedDark);
     buf.drawLine(x + 1, 44, x + 1, 101, PALETTE.barnRedLight);
@@ -262,7 +893,7 @@ function buildStartBarnTexture(): Texture {
   buf.fillRect(10, 44, 2, 58, PALETTE.outline);
   buf.fillRect(122, 44, 2, 58, PALETTE.outline);
 
-  // Gambrel sloped roof
+  // Gambrel sloped cedar shingle roof (zero text!)
   const roof: Array<[number, number]> = [
     [4, 46],
     [22, 16],
@@ -271,30 +902,46 @@ function buildStartBarnTexture(): Texture {
     [132, 46],
   ];
   buf.fillPolygon(roof, PALETTE.roofMid);
-  // Clean horizontal shingle bands
   for (let y = 10; y < 45; y += 6) {
+    const course = Math.floor(y / 6);
     for (let x = 6; x < 130; x++) {
       if (buf.getAlpha(x, y) > 0) {
         buf.set(x, y, PALETTE.roofDark);
         if (y + 1 < 45 && buf.getAlpha(x, y + 1) > 0) {
           buf.set(x, y + 1, PALETTE.roofLight);
         }
+        if ((x + course * 6) % 12 === 0 && y + 3 < 45 && buf.getAlpha(x, y + 3) > 0) {
+          buf.fillRect(x, y + 2, 1, 4, PALETTE.roofDark);
+        }
       }
     }
   }
   buf.strokePolygon(roof, PALETTE.outline);
 
-  // Crisp cream painted "START" banner on the barn roof
-  drawPixelText(buf, 'START', 44, 23, PALETTE.creamLight, PALETTE.outline, {
-    scale: 2,
-    letterSpacing: 1,
-  });
+  // Classic hayloft window instead of roof text
+  buf.fillRect(58, 22, 20, 16, PALETTE.outline);
+  buf.fillRect(59, 23, 18, 14, PALETTE.creamDark);
+  buf.fillRect(62, 26, 12, 8, PALETTE.outline);
+  buf.fillRect(63, 27, 10, 6, PALETTE.woodDeep);
+  buf.fillRect(64, 30, 8, 3, PALETTE.hayMid);
+
+  // Checkered farm bunting strip tucked cleanly under the barn eave
+  for (let bx = 24; bx < 112; bx += 8) {
+    const c = ((bx - 24) / 8) % 2 === 0 ? PALETTE.creamLight : PALETTE.outline;
+    buf.fillPolygon(
+      [
+        [bx, 46],
+        [bx + 7, 46],
+        [bx + 3, 52],
+      ],
+      c,
+    );
+  }
 
   // Open double-door dark barn archway
   buf.fillRect(42, 58, 52, 44, PALETTE.outline);
   buf.fillRect(44, 60, 48, 42, PALETTE.creamMid);
   buf.fillRect(48, 64, 40, 38, PALETTE.woodDeep);
-  // Open door wings with X-braces
   buf.fillRect(28, 62, 14, 38, PALETTE.outline);
   buf.fillRect(30, 64, 10, 34, PALETTE.barnRed);
   buf.drawLine(30, 64, 39, 97, PALETTE.creamMid);
@@ -314,18 +961,15 @@ function buildStartGateTexture(): Texture {
   const h = 60;
   const buf = new PixelBuffer(w, h);
 
-  // Twin vertical iron guide rods + heavy wooden crossbar stripes
   buf.fillRect(2, 1, 10, 58, PALETTE.outline);
   buf.fillRect(3, 2, 8, 56, PALETTE.woodMid);
   buf.fillRect(3, 2, 2, 56, PALETTE.woodHighlight);
   buf.fillRect(9, 2, 2, 56, PALETTE.woodDeep);
 
-  // Diagonal cream/red barn-gate caution stripes
   for (let y = 8; y < 52; y += 12) {
     buf.fillRect(3, y, 8, 5, PALETTE.barnRed);
     buf.fillRect(3, y + 5, 8, 2, PALETTE.creamMid);
   }
-  // Top and bottom hammered iron brackets
   buf.fillRect(1, 2, 12, 5, PALETTE.outline);
   buf.fillRect(2, 3, 10, 3, PALETTE.ironMid);
   buf.fillRect(2, 3, 10, 1, PALETTE.ironLight);
@@ -345,18 +989,15 @@ function buildSemaphoreTextures(): readonly [Texture, Texture, Texture, Texture]
     const h = 68;
     const buf = new PixelBuffer(w, h);
 
-    // Wooden post
     buf.fillRect(8, 36, 6, 32, PALETTE.outline);
     buf.fillRect(9, 36, 2, 32, PALETTE.woodLight);
     buf.fillRect(11, 36, 2, 32, PALETTE.woodDark);
 
-    // Lamp housing box
     buf.fillRect(2, 2, 18, 36, PALETTE.outline);
     buf.fillRect(3, 3, 16, 34, PALETTE.woodDark);
     buf.fillRect(3, 3, 16, 2, PALETTE.woodLight);
     buf.fillRect(4, 5, 14, 30, PALETTE.woodDeep);
 
-    // 3 lamps: Red (beat 1), Amber (beat 2), Green (beat 3 / GO!)
     const lampColors: ReadonlyArray<{ on: string; hi: string }> = [
       { on: PALETTE.barnRedLight, hi: '#E07A68' },
       { on: PALETTE.bootYellow, hi: PALETTE.bootYellowLight },
@@ -386,7 +1027,6 @@ function buildFinishArchTexture(): Texture {
   const h = 112;
   const buf = new PixelBuffer(w, h);
 
-  // Tall sturdy timber post on right (and slim background post on left for arch depth)
   buf.fillRect(4, 16, 8, 96, PALETTE.outline);
   buf.fillRect(5, 17, 3, 94, PALETTE.woodMid);
   buf.fillRect(8, 17, 3, 94, PALETTE.woodDeep);
@@ -395,13 +1035,11 @@ function buildFinishArchTexture(): Texture {
   buf.fillRect(39, 13, 4, 98, PALETTE.woodHighlight);
   buf.fillRect(43, 13, 4, 98, PALETTE.woodDark);
 
-  // Top carved wooden crossbeam & roof cap
   buf.fillRect(1, 6, 50, 12, PALETTE.outline);
   buf.fillRect(2, 7, 48, 3, PALETTE.woodHighlight);
   buf.fillRect(2, 10, 48, 5, PALETTE.woodMid);
   buf.fillRect(2, 15, 48, 2, PALETTE.woodDeep);
 
-  // Crisp checkered cloth banner hanging beneath crossbeam
   buf.fillRect(10, 18, 30, 16, PALETTE.outline);
   for (let py = 0; py < 14; py++) {
     for (let px = 0; px < 28; px++) {
@@ -409,7 +1047,6 @@ function buildFinishArchTexture(): Texture {
       buf.set(11 + px, 19 + py, cell === 0 ? PALETTE.creamLight : PALETTE.outline);
     }
   }
-  // Barn-red corner pennants fluttering off the top corners
   buf.fillPolygon(
     [
       [48, 7],
@@ -419,7 +1056,6 @@ function buildFinishArchTexture(): Texture {
     PALETTE.barnRed,
   );
 
-  // Ground checkered finish strip marker
   buf.fillRect(16, 106, 20, 6, PALETTE.outline);
   for (let px = 0; px < 18; px += 3) {
     const c = (px / 3) % 2 === 0 ? PALETTE.creamLight : PALETTE.outline;
@@ -438,13 +1074,11 @@ function buildHayBaleTexture(): Texture {
   buf.fillRect(1, 1, w - 2, h - 2, PALETTE.hayMid);
   buf.fillRect(2, 2, w - 4, 3, PALETTE.hayLight);
   buf.fillRect(2, h - 5, w - 4, 3, PALETTE.hayDark);
-  // Clean horizontal straw layer stripes (chunky pixel clusters, no static noise)
   buf.fillRect(3, 6, 6, 1, PALETTE.hayDark);
   buf.fillRect(13, 8, 7, 1, PALETTE.hayLight);
   buf.fillRect(4, 11, 8, 1, PALETTE.hayLight);
   buf.fillRect(14, 12, 6, 1, PALETTE.hayDark);
 
-  // Twin vertical twine bindings
   buf.fillRect(6, 1, 2, h - 2, PALETTE.woodDark);
   buf.fillRect(w - 8, 1, 2, h - 2, PALETTE.woodDark);
   buf.fillRect(6, 2, 1, 3, PALETTE.woodLight);
@@ -463,7 +1097,6 @@ function buildWoodBumpTexture(): Texture {
   buf.fillRect(1, 3, w - 2, h - 4, PALETTE.woodMid);
   buf.fillRect(3, 1, w - 6, 2, PALETTE.woodHighlight);
   buf.fillRect(2, h - 3, w - 4, 2, PALETTE.woodDeep);
-  // Iron nails
   buf.set(6, 3, PALETTE.ironLight);
   buf.set(w - 7, 3, PALETTE.ironLight);
   buf.applyOutline(PALETTE.outline);
@@ -475,14 +1108,11 @@ function buildOilBarrelTexture(): Texture {
   const w = 22;
   const h = 18;
   const buf = new PixelBuffer(w, h);
-  // Tilted dark iron-hooped barrel lying sideways
   buf.fillRect(3, 4, 15, 11, PALETTE.woodDark);
   buf.fillRect(4, 5, 13, 3, PALETTE.woodLight);
   buf.fillRect(4, 12, 13, 2, PALETTE.woodDeep);
-  // Iron bands
   buf.fillRect(6, 4, 2, 11, PALETTE.ironMid);
   buf.fillRect(13, 4, 2, 11, PALETTE.ironMid);
-  // Glossy oil spill mouth on right
   buf.fillRect(17, 6, 3, 7, PALETTE.oilDark);
   buf.fillRect(18, 11, 3, 5, PALETTE.oilMid);
   buf.set(18, 12, PALETTE.puddleLight);
@@ -495,15 +1125,12 @@ function buildMudSignTexture(): Texture {
   const w = 16;
   const h = 24;
   const buf = new PixelBuffer(w, h);
-  // Wooden stake post
   buf.fillRect(6, 12, 4, 12, PALETTE.outline);
   buf.fillRect(7, 12, 2, 11, PALETTE.woodMid);
-  // Plank sign head
   buf.fillRect(1, 2, 14, 12, PALETTE.outline);
   buf.fillRect(2, 3, 12, 10, PALETTE.woodLight);
   buf.fillRect(2, 3, 12, 2, PALETTE.woodHighlight);
   buf.fillRect(2, 11, 12, 2, PALETTE.woodDark);
-  // Mud droplet pixel icon in center
   buf.fillRect(7, 5, 2, 2, PALETTE.mudDeep);
   buf.fillRect(6, 7, 4, 3, PALETTE.mudDeep);
   buf.set(7, 7, PALETTE.mudLight);
@@ -511,14 +1138,12 @@ function buildMudSignTexture(): Texture {
 }
 
 /**
- * Renders the exact continuous TrackData heightfield into crisp 512px-wide
- * nearest-neighbor pixel-art terrain chunks with clean layered 2-3 tone clusters
- * and bold #241712 surface outlines — ZERO noisy speckles!
+ * Renders the continuous TrackData heightfield into crisp 512px-wide biome-harmonized
+ * pixel-art terrain chunks with bold #241712 surface outlines and clean layered soil strata.
  */
-function buildTerrainChunks(track: TrackData): TerrainChunk[] {
+function buildTerrainChunks(track: TrackData, biome: BiomeSpec): TerrainChunk[] {
   const CHUNK_W = 512;
   const topY = Math.floor(track.minY) - 24;
-  // Deep earth skirt (+380px) ensures tall mobile portrait viewports never expose empty void below ground
   const bottomY = Math.ceil(track.maxY) + 380;
   const chunkH = bottomY - topY;
   const chunks: TerrainChunk[] = [];
@@ -533,7 +1158,7 @@ function buildTerrainChunks(track: TrackData): TerrainChunk[] {
     if (w <= 0) break;
     const buf = new PixelBuffer(w, chunkH);
 
-    // 1) Draw timber trestle support legs UNDER wood_ramp sections first
+    // 1) Timber trestle support legs UNDER wood_ramp sections
     for (let lx = 0; lx < w; lx++) {
       const wx = startX + lx;
       if (surfaceAtX(wx) !== 'wood_ramp') continue;
@@ -546,7 +1171,7 @@ function buildTerrainChunks(track: TrackData): TerrainChunk[] {
       }
     }
 
-    // 2) Fill clean layered terrain surface & unified continuous subterranean earth strata
+    // 2) Clean layered biome-tinted terrain surface & unified subterranean earth strata
     for (let lx = 0; lx < w; lx++) {
       const wx = startX + lx;
       const surf = surfaceAtX(wx);
@@ -557,22 +1182,20 @@ function buildTerrainChunks(track: TrackData): TerrainChunk[] {
       for (let py = Math.max(0, gy - 1); py < chunkH; py++) {
         const depth = py - gy;
 
-        // Crisp 2px dark outline along exact playable physical edge
         if (depth <= 1) {
           buf.set(lx, py, PALETTE.outline);
           continue;
         }
 
-        // Top 10-14px surface crust communicates exact physical zone properties at a glance
         let drawnCrust = true;
         if (surf === 'grass') {
           const turfDepth = 8 + scallop;
           if (depth <= 3) {
-            buf.set(lx, py, PALETTE.grassBright);
+            buf.set(lx, py, biome.turfBright);
           } else if (depth <= turfDepth) {
-            buf.set(lx, py, PALETTE.grassLight);
+            buf.set(lx, py, biome.turfLight);
           } else if (depth <= turfDepth + 2) {
-            buf.set(lx, py, PALETTE.grassDark);
+            buf.set(lx, py, biome.turfDark);
           } else if (depth === turfDepth + 3) {
             buf.set(lx, py, PALETTE.outline);
           } else {
@@ -582,17 +1205,17 @@ function buildTerrainChunks(track: TrackData): TerrainChunk[] {
           if (depth <= 4) {
             buf.set(lx, py, PALETTE.mudLight);
           } else if (depth <= 9 + (scallop >> 1)) {
-            buf.set(lx, py, PALETTE.mudMid);
+            buf.set(lx, py, biome.soilTop);
           } else {
             drawnCrust = false;
           }
         } else if (surf === 'mud') {
           if (depth <= 3) {
             const sheen = (wx % 26) >= 6 && (wx % 26) <= 16;
-            buf.set(lx, py, sheen && depth === 2 ? PALETTE.puddleMid : PALETTE.mudDark);
+            buf.set(lx, py, sheen && depth === 2 ? biome.mudSheen : biome.mudTop);
           } else if (depth <= 11 + (scallop >> 1)) {
             const ripple = depth === 7 && (wx % 32) >= 4 && (wx % 32) <= 18;
-            buf.set(lx, py, ripple ? PALETTE.mudMid : PALETTE.mudDeep);
+            buf.set(lx, py, ripple ? biome.soilTop : biome.mudDeep);
           } else if (depth === 12 + (scallop >> 1)) {
             buf.set(lx, py, PALETTE.outline);
           } else {
@@ -648,21 +1271,20 @@ function buildTerrainChunks(track: TrackData): TerrainChunk[] {
             drawnCrust = false;
           }
         } else if (surf === 'stream') {
-          // Shallow creek water with crisp dusk-blue pixel ripples & wet pebble bed
           if (depth <= 4) {
             const ripple = (wx % 20) >= 3 && (wx % 20) <= 11;
             buf.set(
               lx,
               py,
               depth === 2 && ripple
-                ? PALETTE.creamLight
+                ? biome.streamFoam
                 : depth <= 3 && ripple
                   ? PALETTE.goggleBlueLight
-                  : PALETTE.goggleBlue,
+                  : biome.streamMid,
             );
           } else if (depth <= 10) {
             const stone = (wx % 15) >= 4 && (wx % 15) <= 9 && depth >= 7;
-            buf.set(lx, py, stone ? PALETTE.puddleDark : PALETTE.goggleBlueDark);
+            buf.set(lx, py, stone ? PALETTE.puddleDark : biome.streamDeep);
           } else if (depth === 11) {
             buf.set(lx, py, PALETTE.outline);
           } else {
@@ -670,25 +1292,24 @@ function buildTerrainChunks(track: TrackData): TerrainChunk[] {
           }
         }
 
-        // Unified continuous subterranean soil layers (zero vertical seams between zones!)
         if (!drawnCrust) {
           const band = depth + strataWave;
           buf.set(
             lx,
             py,
             band < 34
-              ? PALETTE.mudMid
+              ? biome.soilTop
               : band < 78
-                ? PALETTE.woodDark
+                ? biome.soilMid
                 : band < 155
-                  ? PALETTE.mudDark
-                  : PALETTE.woodDeep,
+                  ? biome.soilDeep
+                  : biome.soilAbyss,
           );
         }
       }
     }
 
-    // 3) Staggered clean chunky subterranean stone clusters & grass blade tufts
+    // 3) Chunky subterranean stone clusters & biome-matched grass tufts / autumn leaves
     let cursor = 14;
     let stoneIndex = Math.floor(startX / 37);
     while (cursor < w - 18) {
@@ -703,14 +1324,19 @@ function buildTerrainChunks(track: TrackData): TerrainChunk[] {
       const rockY = gy + rockDepth;
       if (rockY + rh + 1 < chunkH) {
         buf.fillRect(cursor, rockY, rw, rh, PALETTE.outline);
-        buf.fillRect(cursor + 1, rockY + 1, rw - 2, rh - 2, PALETTE.woodDark);
+        buf.fillRect(cursor + 1, rockY + 1, rw - 2, rh - 2, biome.soilMid);
         buf.fillRect(cursor + 1, rockY + 1, Math.max(2, rw - 4), 1, PALETTE.woodLight);
       }
 
-      if (surf === 'grass' && gy > 4 && stoneIndex % 2 === 0) {
-        buf.set(cursor, gy - 2, PALETTE.grassBright);
-        buf.set(cursor + 1, gy - 3, PALETTE.grassBright);
-        buf.set(cursor + 2, gy - 2, PALETTE.grassLight);
+      if (surf === 'grass' && gy > 5 && stoneIndex % 2 === 0) {
+        buf.set(cursor, gy - 2, biome.turfBright);
+        buf.set(cursor + 1, gy - 3, biome.turfBright);
+        buf.set(cursor + 2, gy - 2, biome.turfLight);
+        if (biome.id === 'autumn_orchard' && stoneIndex % 4 === 0) {
+          buf.set(cursor + 4, gy - 1, '#C96D34');
+        } else if (biome.id === 'morning_meadow' && stoneIndex % 4 === 0) {
+          buf.set(cursor + 1, gy - 4, PALETTE.flowerCream);
+        }
       }
 
       cursor += 34 + ((stoneIndex * 19) % 38);
@@ -737,7 +1363,6 @@ function buildOverpassSprites(track: TrackData): OverpassSpriteEntry[] {
     const h = roofPeak + beamH + clearance + 4;
     const buf = new PixelBuffer(w, h);
 
-    // Background timber support pillars at left, center, & right (pigs run cleanly in front!)
     const postXs = [8, Math.floor(w / 2) - 4, w - 16];
     for (const px of postXs) {
       buf.fillRect(px, roofPeak + beamH - 2, 8, clearance + 4, PALETTE.outline);
@@ -745,7 +1370,6 @@ function buildOverpassSprites(track: TrackData): OverpassSpriteEntry[] {
       buf.fillRect(px + 4, roofPeak + beamH - 1, 3, clearance + 2, PALETTE.woodDeep);
     }
 
-    // Sloped rustic barn-red shingled roof overhang above timber beam
     const roofPoly: Array<[number, number]> = [
       [0, roofPeak + 4],
       [14, 1],
@@ -765,17 +1389,14 @@ function buildOverpassSprites(track: TrackData): OverpassSpriteEntry[] {
     }
     buf.strokePolygon(roofPoly, PALETTE.outline);
 
-    // Heavy horizontal overhead wooden timber lintel beam (exact physical collision height!)
     const beamTop = roofPeak + 2;
     buf.fillRect(2, beamTop, w - 4, beamH, PALETTE.outline);
     buf.fillRect(4, beamTop + 2, w - 8, 3, PALETTE.woodHighlight);
     buf.fillRect(4, beamTop + 5, w - 8, beamH - 10, PALETTE.woodMid);
     buf.fillRect(4, beamTop + beamH - 5, w - 8, 3, PALETTE.woodDeep);
-    // Caution painted stripes on front entry edge so players spot the low clearance immediately!
     for (let sy = beamTop + 3; sy < beamTop + beamH - 4; sy += 5) {
       buf.fillRect(5, sy, 8, 3, PALETTE.bootYellow);
     }
-    // Iron bolt heads along timber lintel
     for (let bx = 20; bx < w - 16; bx += 28) {
       buf.fillRect(bx, beamTop + 6, 4, 4, PALETTE.outline);
       buf.fillRect(bx + 1, beamTop + 7, 2, 2, PALETTE.ironLight);
@@ -795,18 +1416,15 @@ function buildWindmillTowerTexture(): Texture {
   const w = 36;
   const h = 88;
   const buf = new PixelBuffer(w, h);
-  // Tapered wooden trestle legs
   buf.drawLine(14, 14, 4, h - 1, PALETTE.outline, 4);
   buf.drawLine(21, 14, 31, h - 1, PALETTE.outline, 4);
   buf.drawLine(14, 14, 4, h - 1, PALETTE.woodMid, 2);
   buf.drawLine(21, 14, 31, h - 1, PALETTE.woodDark, 2);
-  // Cross braces
   for (const by of [28, 46, 66]) {
     const spread = Math.round(((by - 14) / (h - 14)) * 10);
     buf.fillRect(14 - spread, by, 8 + spread * 2, 4, PALETTE.outline);
     buf.fillRect(15 - spread, by + 1, 6 + spread * 2, 2, PALETTE.woodLight);
   }
-  // Top axle hub box
   buf.fillRect(11, 6, 14, 12, PALETTE.outline);
   buf.fillRect(12, 7, 12, 10, PALETTE.barnRed);
   buf.fillRect(13, 8, 10, 2, PALETTE.barnRedLight);
@@ -818,24 +1436,18 @@ function buildWindmillBladesTexture(): Texture {
   const s = 68;
   const c = 34;
   const buf = new PixelBuffer(s, s);
-  // Vertical & horizontal wooden spars + stitched cloth sails
-  // Top blade
   buf.fillRect(c - 1, 2, 3, c - 2, PALETTE.woodDark);
   buf.fillRect(c + 2, 4, 8, 22, PALETTE.creamLight);
   buf.fillRect(c + 3, 5, 6, 20, PALETTE.creamMid);
-  // Bottom blade
   buf.fillRect(c - 1, c, 3, c - 2, PALETTE.woodDark);
   buf.fillRect(c - 10, c + 8, 8, 22, PALETTE.creamLight);
   buf.fillRect(c - 9, c + 9, 6, 20, PALETTE.creamMid);
-  // Left blade
   buf.fillRect(2, c - 1, c - 2, 3, PALETTE.woodDark);
   buf.fillRect(4, c - 10, 22, 8, PALETTE.creamLight);
   buf.fillRect(5, c - 9, 20, 6, PALETTE.creamMid);
-  // Right blade
   buf.fillRect(c, c - 1, c - 2, 3, PALETTE.woodDark);
   buf.fillRect(c + 8, c + 2, 22, 8, PALETTE.creamLight);
   buf.fillRect(c + 9, c + 3, 20, 6, PALETTE.creamMid);
-  // Center iron hub
   buf.fillRect(c - 4, c - 4, 9, 9, PALETTE.ironMid);
   buf.fillRect(c - 2, c - 2, 5, 5, PALETTE.ironLight);
   buf.applyOutline(PALETTE.outline);
@@ -852,11 +1464,16 @@ function buildWindStreakTexture(): Texture {
 }
 
 export function createRaceEnvironmentArt(track: TrackData): RaceEnvironmentArt {
+  const biomeId = selectFarmBiome(track.seed);
+  const biome = BIOME_SPECS[biomeId];
+
   return {
-    sky: buildCleanSkyTexture(),
-    farHills: buildFarParallaxTexture(),
-    midHills: buildMidParallaxTexture(),
-    clouds: buildCleanClouds(),
+    biome: biomeId,
+    sky: buildBiomeSkyTexture(biome),
+    farHills: buildFarParallaxTexture(biome),
+    midHills: buildMidParallaxTexture(biome),
+    nearHills: buildNearParallaxTexture(biome),
+    clouds: buildBiomeClouds(biome),
     startBarn: buildStartBarnTexture(),
     startGate: buildStartGateTexture(),
     semaphoreTextures: buildSemaphoreTextures(),
@@ -869,6 +1486,6 @@ export function createRaceEnvironmentArt(track: TrackData): RaceEnvironmentArt {
     windmillBlades: buildWindmillBladesTexture(),
     windStreak: buildWindStreakTexture(),
     overpasses: buildOverpassSprites(track),
-    terrainChunks: buildTerrainChunks(track),
+    terrainChunks: buildTerrainChunks(track, biome),
   };
 }

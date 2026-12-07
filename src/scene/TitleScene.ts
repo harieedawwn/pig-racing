@@ -6,7 +6,7 @@ import {
   WORLD_W,
   type TrackPoint,
 } from '../art/farmSceneArt';
-import { createPigSpriteSet, type PigGearType } from '../art/pigSprites';
+import { createPigSpriteSet, TITLE_PIG_FRAME_COUNT, type PigGearType } from '../art/pigSprites';
 import { PALETTE } from '../palette';
 
 interface AnimatedCloud {
@@ -181,8 +181,8 @@ export class TitleScene {
         speed: cfg.speed,
         laneOffsetY: cfg.laneOffsetY,
         animClock: Math.random() * 0.4,
-        stepInterval: 0.13,
-        frameIdx: 0,
+        stepInterval: 0.072,
+        frameIdx: Math.floor(Math.random() * TITLE_PIG_FRAME_COUNT),
         particleTimer: Math.random() * 0.25,
       });
     }
@@ -294,11 +294,11 @@ export class TitleScene {
         pig.sprite.scale.x = facingLeft ? -1 : 1;
         pig.sprite.position.set(Math.round(nextPt.x), Math.round(nextPt.y + pig.laneOffsetY));
 
-        // Trot animation frames
+        // Smooth 8-frame biomechanical trot cycle (~14 FPS)
         pig.animClock += dtSec;
         if (pig.animClock >= pig.stepInterval) {
           pig.animClock -= pig.stepInterval;
-          pig.frameIdx = (pig.frameIdx + 1) % 4;
+          pig.frameIdx = (pig.frameIdx + 1) % TITLE_PIG_FRAME_COUNT;
           const frames = this.pigTextures.frames[pig.gear];
           pig.sprite.texture = frames[pig.frameIdx]!;
         }

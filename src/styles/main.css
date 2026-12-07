@@ -1856,7 +1856,7 @@ body {
   z-index: 1;
 }
 
-/* Mechanical 5-Notch TUNE Lever */
+/* Mechanical Draggable 5-Notch TUNE Lever */
 .tune-lever {
   display: grid;
   grid-template-columns: 98px 1fr 98px;
@@ -1865,6 +1865,11 @@ body {
   padding: 2px 8px;
   background-color: var(--wood-deep);
   border: 3px solid var(--outline);
+}
+
+.tune-lever.is-dragging {
+  border-color: var(--boot-yellow);
+  box-shadow: inset 0 0 0 2px #5c3824;
 }
 
 .tune-end {
@@ -1889,18 +1894,43 @@ body {
   align-items: center;
   justify-content: space-between;
   min-height: 48px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+
+.tune-rail.is-dragging {
+  cursor: grabbing;
+}
+
+.tune-rail:focus-visible {
+  outline: 2px solid var(--boot-yellow);
+  outline-offset: 2px;
 }
 
 .tune-rail-slot {
   position: absolute;
-  left: 16px;
-  right: 16px;
+  left: 22px;
+  right: 22px;
   top: 50%;
-  height: 8px;
+  height: 10px;
   transform: translateY(-50%);
   background-color: #26160e;
   border: 2px solid var(--outline);
   pointer-events: none;
+  overflow: hidden;
+}
+
+.tune-rail-fill {
+  height: 100%;
+  background-color: var(--wood-highlight);
+  box-shadow: inset 0 2px 0 #c99262;
+}
+
+.tune-rail.is-dragging .tune-rail-fill {
+  background-color: var(--boot-yellow);
+  box-shadow: inset 0 2px 0 #f4d67a;
 }
 
 .tune-notch-btn {
@@ -1916,10 +1946,12 @@ body {
   padding: 0;
   border: none;
   background: transparent;
-  cursor: pointer;
+  cursor: inherit;
+  touch-action: none;
 }
 
 .tune-peg {
+  position: relative;
   display: block;
   width: 14px;
   height: 22px;
@@ -1929,8 +1961,8 @@ body {
 }
 
 .tune-peg.is-selected {
-  width: 22px;
-  height: 30px;
+  width: 24px;
+  height: 32px;
   background-color: var(--boot-yellow);
   box-shadow:
     inset 0 3px 0 #f4d67a,
@@ -1938,33 +1970,67 @@ body {
     2px 2px 0 var(--outline);
 }
 
-.tune-notch-btn:focus-visible .tune-peg {
-  outline: 2px solid var(--cream-light);
-  outline-offset: 2px;
+.tune-peg.is-selected::before,
+.tune-peg.is-selected::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  height: 2px;
+  background-color: #7d5614;
 }
 
-/* Ultra-Compact 1-Line Wooden Plaque Micro-Hints (Plain English) */
+.tune-peg.is-selected::before {
+  top: 10px;
+}
+
+.tune-peg.is-selected::after {
+  top: 15px;
+}
+
+.tune-rail.is-dragging .tune-peg.is-selected {
+  background-color: #f0ca56;
+  transform: scale(1.06);
+  box-shadow:
+    0 0 0 2px var(--cream-light),
+    inset 0 3px 0 #fae38e,
+    inset 0 -3px 0 #996d1b,
+    2px 3px 0 var(--outline);
+}
+
+/* Ultra-Compact Wooden Plaque Micro-Hints (Plain English, zero right-edge clipping) */
 .barn-micro-hint {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 4px 10px;
-  padding: 4px 8px;
+  gap: 3px 12px;
+  padding: 5px 10px;
   background-color: #2f1c12;
   border: 2px solid var(--outline);
   font-size: 11px;
-  line-height: 1.25;
+  line-height: 1.3;
+  overflow: visible;
+}
+
+.micro-hint-effect,
+.micro-hint-tune {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: break-word;
+  font-weight: 700;
 }
 
 .micro-hint-effect {
   color: var(--cream-light);
-  font-weight: 700;
 }
 
 .micro-hint-tune {
   color: var(--cream-mid);
-  font-weight: 700;
 }
 
 /* Heat Results & Cup Podium Extras */
@@ -2286,8 +2352,12 @@ body {
   }
 
   .barn-micro-hint {
-    padding: 3px 6px;
-    font-size: 10px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 4px 8px;
+    font-size: 10.5px;
+    line-height: 1.25;
   }
 
   .wood-board--podium {

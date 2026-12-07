@@ -12,6 +12,7 @@ import { createRaceEnvironmentArt, type RaceEnvironmentArt } from '../art/raceAr
 import {
   createRacerTexturePack,
   createRaceVisualAssets,
+  RACE_PIG_FRAME_COUNT,
   type RacerTexturePack,
   type RaceVisualAssets,
 } from '../art/racePigSprites';
@@ -58,6 +59,8 @@ interface PigVisual {
   readonly textures: RacerTexturePack;
   animClock: number;
   frameIdx: number;
+  prevFrameIdx: number;
+  wasGliderOpen: boolean;
   smokeTimer: number;
 }
 
@@ -100,8 +103,8 @@ export interface RaceSceneOptions {
 
 /**
  * PixiJS v8 Side-View Physics Race Renderer driven by deterministic 60Hz RaceSimulation.
- * Renders 8x12 gear pig sprites, Overpass roofs, spinning Windmills + upper-air wind streaks,
- * shallow Streams, burning Oil puddles, Flame thermals, Horn shockwaves, Magnet arcs,
+ * Renders 4 seeded rural farm biomes with 5-layer parallax, 8-frame high-FPS biomechanical
+ * pig animations, 8x12 gear visuals, Overpass roofs, spinning Windmills, Streams,
  * 1x/2x speed toggle, and Photo Finish 0.35x slow-mo + 2-frame warm flash.
  */
 export class RaceScene {
@@ -116,10 +119,11 @@ export class RaceScene {
   private fxArt: RaceVisualAssets | null = null;
   private pipTextures: Texture[] = [];
 
-  private skySprite: Sprite | null = null;
+  private skySprite: TilingSprite | null = null;
   private cloudLayer = new Container();
   private farHills: TilingSprite | null = null;
   private midHills: TilingSprite | null = null;
+  private nearHills: TilingSprite | null = null;
   private worldContainer = new Container();
   private oilLayer = new Container();
   private thermalLayer = new Container();
@@ -227,7 +231,11 @@ export class RaceScene {
     this.envArt = env;
     this.fxArt = fx;
 
-    const sky = new Sprite(env.sky);
+    const sky = new TilingSprite({
+      texture: env.sky,
+      width: 640,
+      height: env.sky.height,
+    });
     sky.position.set(0, 0);
     this.skySprite = sky;
     this.app.stage.addChild(sky);
@@ -258,7 +266,12 @@ export class RaceScene {
       width: 640,
       height: env.midHills.height,
     });
-    this.app.stage.addChild(this.farHills, this.midHills);
+    this.nearHills = new TilingSprite({
+      texture: env.nearHills,
+      width: 640,
+      height: env.nearHills.height,
+    });
+    this.app.stage.addChild(this.farHills, this.midHills, this.nearHills);
 
     this.worldContainer = new Container();
     this.app.stage.addChild(this.worldContainer);
@@ -403,8 +416,8 @@ export class RaceScene {
         pig.accentDarkHex,
       );
       const container = new Container();
-      const sprite = new Sprite(texPack.baseFrames[0]!);
-      sprite.anchor.set(0.5, 0.56);
+      const sprite = new Sprite(texPack.trotFrames[0]!);
+      sprite.anchor.set(0.5, 0.58);
 
       let rocketFlame: Sprite | null = null;
       if (pig.loadout.moveId === 'rocket' || pig.loadout.itemId === 'chili') {
@@ -421,7 +434,7 @@ export class RaceScene {
       this.pipTextures.push(pipTex);
       const pip = new Sprite(pipTex);
       pip.anchor.set(0.5, 1);
-      pip.position.set(pig.body.position.x, pig.body.position.y - 19);
+      pip.position.set(pig.body.position.x, pig.body.position.y - 20);
 
       pigLayer.addChild(container, pip);
       this.pigVisuals.push({
@@ -430,8 +443,10 @@ export class RaceScene {
         rocketFlame,
         pip,
         textures: texPack,
-        animClock: pig.index * 0.08,
+        animClock: pig.index * 1.5,
         frameIdx: 0,
+        prevFrameIdx: -1,
+        wasGliderOpen: false,
         smokeTimer: 0,
       });
     }
@@ -481,13 +496,18 @@ export class RaceScene {
 
     if (this.skySprite) {
       this.skySprite.width = this.logicalW;
-      this.skySprite.height = Math.max(this.logicalH * 0.72, 220);
+      this.skySprite.height = this.skySprite.texture.height;
+      this.skySprite.y = this.isPortrait ? 0 : -90;
+      this.skySprite.tilePosition.y = 0;
     }
     if (this.farHills) {
       this.farHills.width = this.logicalW + 4;
     }
     if (this.midHills) {
       this.midHills.width = this.logicalW + 4;
+    }
+    if (this.nearHills) {
+      this.nearHills.width = this.logicalW + 4;
     }
     this.photoFlashOverlay.clear();
     this.photoFlashOverlay.rect(0, 0, this.logicalW, this.logicalH).fill({ color: 0xf7e8c8, alpha: 0.65 });
@@ -530,17 +550,21 @@ export class RaceScene {
     );
 
     const horizonBaseY = this.isPortrait
-      ? Math.round(this.logicalH * 0.34)
-      : Math.round(this.logicalH * 0.38);
+      ? Math.round(this.logicalH * 0.33)
+      : Math.round(this.logicalH * 0.36);
     const camVertShift = (cam.y - 165) * 0.14;
 
     if (this.farHills) {
-      this.farHills.y = Math.round(horizonBaseY - camVertShift * 0.5);
-      this.farHills.tilePosition.x = Math.round(-cam.x * 0.18);
+      this.farHills.y = Math.round(horizonBaseY - camVertShift * 0.45);
+      this.farHills.tilePosition.x = Math.round(-cam.x * 0.16);
     }
     if (this.midHills) {
-      this.midHills.y = Math.round(horizonBaseY + 34 - camVertShift);
-      this.midHills.tilePosition.x = Math.round(-cam.x * 0.42);
+      this.midHills.y = Math.round(horizonBaseY + 32 - camVertShift * 0.85);
+      this.midHills.tilePosition.x = Math.round(-cam.x * 0.38);
+    }
+    if (this.nearHills) {
+      this.nearHills.y = Math.round(horizonBaseY + 78 - camVertShift * 1.15);
+      this.nearHills.tilePosition.x = Math.round(-cam.x * 0.62);
     }
 
     for (const c of this.clouds) {
@@ -587,7 +611,22 @@ export class RaceScene {
 
     this.syncWorldPhenomena();
 
-    // Sync animated pigs + active gear states
+    // Determine primary audio-focused pig for crisp, uncluttered velocity-synced hoof footsteps
+    let audioPigIdx = 0;
+    if (typeof this.camera.mode === 'number') {
+      audioPigIdx = this.camera.mode;
+    } else {
+      let bestX = -1e9;
+      for (let i = 0; i < this.sim.pigs.length; i++) {
+        const px = this.sim.pigs[i]!.body.position.x;
+        if (px > bestX) {
+          bestX = px;
+          audioPigIdx = i;
+        }
+      }
+    }
+
+    // Sync high-FPS (14–18 FPS speed-scaled) biomechanical animated pigs + active gear states
     if (this.fxArt) {
       for (let i = 0; i < this.sim.pigs.length; i++) {
         const pig = this.sim.pigs[i]!;
@@ -596,34 +635,94 @@ export class RaceScene {
         vis.container.position.set(pig.body.position.x, pig.body.position.y);
         vis.container.rotation = pig.body.angle;
 
-        const pipLift = pig.gliderOpen || (pig.loadout.itemId === 'balloon' && pig.balloonActive) ? 26 : 19;
+        const pipLift =
+          pig.gliderOpen || (pig.loadout.itemId === 'balloon' && pig.balloonActive) ? 28 : 21;
         vis.pip.position.set(
           Math.round(pig.body.position.x),
           Math.round(pig.body.position.y - pipLift),
         );
 
         const speed = Math.abs(pig.body.velocity.x);
-        const stepRate =
-          this.sim.phase === 'countdown' ? 0.24 : Math.max(0.06, 0.2 - speed * 0.032);
-        vis.animClock += dtSec;
-        if (vis.animClock >= stepRate) {
-          vis.animClock -= stepRate;
-          vis.frameIdx = (vis.frameIdx + 1) % 4;
+        const vy = pig.body.velocity.y;
+        const inMudOrWater = pig.surface === 'mud' || pig.surface === 'stream';
+
+        // Speed-scaled high-FPS cadence: ~14 FPS steady trot, ~18 FPS full sprint/gallop
+        const animFps =
+          this.sim.phase === 'countdown'
+            ? 5.5
+            : pig.finished
+              ? 8.5
+              : inMudOrWater
+                ? Math.max(9.5, Math.min(14.5, 9.5 + speed * 1.4))
+                : Math.max(12.5, Math.min(18.5, 11.5 + speed * 1.85));
+
+        vis.animClock += dtSec * animFps;
+        vis.prevFrameIdx = vis.frameIdx;
+        vis.frameIdx = Math.floor(vis.animClock) % RACE_PIG_FRAME_COUNT;
+
+        // Crisp cloth/canvas flutter snap right when Glider deploys!
+        if (pig.gliderOpen && !vis.wasGliderOpen) {
+          foleyAudio.playGliderWhoosh();
+        }
+        vis.wasGliderOpen = pig.gliderOpen;
+
+        // Velocity-synced hoof footsteps on diagonal contact beats (frames 0 & 4) for focused pig
+        if (
+          i === audioPigIdx &&
+          this.sim.phase === 'racing' &&
+          !pig.finished &&
+          pig.grounded &&
+          !pig.burrowing &&
+          speed > 0.45 &&
+          vis.frameIdx !== vis.prevFrameIdx &&
+          (vis.frameIdx === 0 || vis.frameIdx === 4)
+        ) {
+          foleyAudio.playHoofStep(pig.surface, Math.min(1, speed / 4.2));
         }
 
-        if (pig.gliderOpen) {
-          vis.sprite.texture = vis.textures.gliderFrames[vis.frameIdx % 2]!;
-        } else if (pig.coilSnap > 0.25) {
-          vis.sprite.texture = vis.textures.coilSnapFrame;
-        } else if (pig.burrowing || (pig.loadout.itemId === 'balloon' && !pig.balloonActive)) {
-          vis.sprite.texture = vis.textures.altFrames[vis.frameIdx % 2]!;
-        } else if (
-          (pig.loadout.moveId === 'spring' || pig.loadout.moveId === 'pogo' || pig.loadout.moveId === 'flap') &&
-          pig.hopStretch > 0.2
-        ) {
-          vis.sprite.texture = vis.textures.leapFrame;
+        const isDazed =
+          pig.overpassBonkCooldown > 0.05 ||
+          Math.abs(pig.body.angularVelocity) > 0.14 ||
+          Math.abs(pig.body.angle) > 1.15;
+        const isPoppedBalloon = pig.loadout.itemId === 'balloon' && !pig.balloonActive;
+        const isFastSprint = speed > 3.05 || pig.burstRemaining > 0 || pig.chiliActive;
+        const isRollingBall =
+          pig.loadout.moveId === 'roll' &&
+          vis.textures.rollTuckFrames.length > 0 &&
+          (Math.abs(pig.body.angularVelocity) > 0.08 || (pig.slopeRad > 0.16 && speed > 2.4));
+        const isSlideBrace =
+          pig.grounded &&
+          pig.slopeRad > 0.17 &&
+          speed > 2.5 &&
+          (pig.surface === 'oil' || pig.loadout.itemId === 'skis');
+
+        if (pig.gliderOpen && vis.textures.gliderFrames.length > 0) {
+          vis.sprite.texture = vis.textures.gliderFrames[vis.frameIdx % vis.textures.gliderFrames.length]!;
+        } else if (pig.coilSnap > 0.22 && vis.textures.coilSnapFrames.length > 0) {
+          vis.sprite.texture = vis.textures.coilSnapFrames[vis.frameIdx % vis.textures.coilSnapFrames.length]!;
+        } else if (pig.burrowing && vis.textures.burrowFrames.length > 0) {
+          vis.sprite.texture = vis.textures.burrowFrames[vis.frameIdx % vis.textures.burrowFrames.length]!;
+        } else if (isDazed) {
+          vis.sprite.texture = vis.textures.dazeFrames[vis.frameIdx % vis.textures.dazeFrames.length]!;
+        } else if (isRollingBall) {
+          vis.sprite.texture = vis.textures.rollTuckFrames[vis.frameIdx % vis.textures.rollTuckFrames.length]!;
+        } else if (!pig.grounded || pig.hopStretch > 0.22) {
+          if (vy < -0.45 || pig.hopStretch > 0.25) {
+            vis.sprite.texture = vis.textures.airRiseFrames[vis.frameIdx % vis.textures.airRiseFrames.length]!;
+          } else {
+            vis.sprite.texture = vis.textures.airFallFrames[vis.frameIdx % vis.textures.airFallFrames.length]!;
+          }
+        } else if (isSlideBrace) {
+          vis.sprite.texture = vis.textures.slideFrame;
+        } else if (inMudOrWater) {
+          vis.sprite.texture = vis.textures.mudFrames[vis.frameIdx % vis.textures.mudFrames.length]!;
+        } else if (isPoppedBalloon) {
+          const pool = isFastSprint ? vis.textures.poppedGallopFrames : vis.textures.poppedTrotFrames;
+          vis.sprite.texture = pool[vis.frameIdx % pool.length]!;
+        } else if (isFastSprint) {
+          vis.sprite.texture = vis.textures.gallopFrames[vis.frameIdx]!;
         } else {
-          vis.sprite.texture = vis.textures.baseFrames[vis.frameIdx]!;
+          vis.sprite.texture = vis.textures.trotFrames[vis.frameIdx]!;
         }
 
         if (vis.rocketFlame) {
@@ -867,7 +966,7 @@ export class RaceScene {
         this.spawnParticles(ev.x, ev.y, 'dust', 5, 18, -18);
         break;
       case 'fan_gust':
-        foleyAudio.playGliderWhoosh();
+        foleyAudio.playFanGust();
         this.spawnParticles(ev.x, ev.y, 'dust', 4, -46, -6);
         break;
       case 'anchor_snag':
@@ -983,11 +1082,19 @@ export class RaceScene {
     this.pipTextures = [];
 
     for (const vis of this.pigVisuals) {
-      vis.textures.baseFrames.forEach((t) => t.destroy(true));
-      vis.textures.leapFrame.destroy(true);
+      vis.textures.trotFrames.forEach((t) => t.destroy(true));
+      vis.textures.gallopFrames.forEach((t) => t.destroy(true));
+      vis.textures.mudFrames.forEach((t) => t.destroy(true));
+      vis.textures.airRiseFrames.forEach((t) => t.destroy(true));
+      vis.textures.airFallFrames.forEach((t) => t.destroy(true));
+      vis.textures.slideFrame.destroy(true);
+      vis.textures.dazeFrames.forEach((t) => t.destroy(true));
       vis.textures.gliderFrames.forEach((t) => t.destroy(true));
-      vis.textures.coilSnapFrame.destroy(true);
-      vis.textures.altFrames.forEach((t) => t.destroy(true));
+      vis.textures.coilSnapFrames.forEach((t) => t.destroy(true));
+      vis.textures.burrowFrames.forEach((t) => t.destroy(true));
+      vis.textures.rollTuckFrames.forEach((t) => t.destroy(true));
+      vis.textures.poppedTrotFrames.forEach((t) => t.destroy(true));
+      vis.textures.poppedGallopFrames.forEach((t) => t.destroy(true));
     }
     this.pigVisuals = [];
 
@@ -995,6 +1102,7 @@ export class RaceScene {
       this.envArt.sky.destroy(true);
       this.envArt.farHills.destroy(true);
       this.envArt.midHills.destroy(true);
+      this.envArt.nearHills.destroy(true);
       this.envArt.clouds.forEach((t) => t.destroy(true));
       this.envArt.startBarn.destroy(true);
       this.envArt.startGate.destroy(true);
