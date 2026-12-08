@@ -59,8 +59,10 @@ export interface RacerTexturePack {
 
 export interface RaceVisualAssets {
   readonly rocketFlameFrames: Texture[];
-  readonly oilPuddle: Texture;
-  readonly burningOilFrames: Texture[];
+  readonly slimePatch: Texture;
+  readonly bombFrames: Texture[];
+  readonly bombExplosionFrames: Texture[];
+  readonly decoyLog: Texture;
   readonly thermalColumnFrames: Texture[];
   readonly shockwaveRing: Texture;
   readonly particles: {
@@ -70,7 +72,7 @@ export interface RaceVisualAssets {
     readonly smoke: Texture;
     readonly steam: Texture;
     readonly straw: Texture;
-    readonly oil: Texture;
+    readonly slime: Texture;
     readonly ember: Texture;
     readonly water: Texture;
     readonly magnet: Texture;
@@ -422,26 +424,9 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
   };
 
   // ---------------------------------------------------------------------------
-  // 1) FAR-SIDE LEGS OR POGO SHAFT (drawn cleanly behind the plump pink torso)
+  // 1) FAR-SIDE LEGS (drawn cleanly behind the plump pink torso; hidden inside Kart chassis)
   // ---------------------------------------------------------------------------
-  if (spec.moveId === 'pogo') {
-    const compressed = !isAirRise && !isAirFall && (f === 0 || f === 1 || f === 4 || f === 5);
-    const poleH = isAirRise ? 10 : compressed ? 5 : 7;
-    const px = ox + 15;
-    const py = oy + 20 + bob;
-    // Vertical brass pogo shaft + compact foot crossbar + spring coils
-    buf.fillRect(px, py, 3, poleH, PALETTE.bootYellow);
-    buf.fillRect(px + 1, py, 1, poleH, PALETTE.bootYellowLight);
-    buf.fillRect(px - 2, py + 2, 7, 2, PALETTE.ironMid);
-    buf.fillRect(px - 1, py + poleH - 2, 5, 1, PALETTE.goggleRim);
-    if (!compressed) {
-      buf.fillRect(px - 1, py + poleH - 4, 5, 1, PALETTE.goggleRim);
-    }
-    buf.fillRect(px, py + poleH, 3, 2, PALETTE.ironDark);
-    // Cute tucked hooves perched neatly on the pogo footrests!
-    buf.fillRect(px - 2, py, 3, 3, skinShadow);
-    buf.fillRect(px + 2, py, 3, 3, skinShadow);
-  } else {
+  if (spec.moveId !== 'kart') {
     drawLeg(ox + 9 + fhDx, oy + 21 + fhDy, true);   // Far-Hind (Hind-Right)
     drawLeg(ox + 18 + ffDx, oy + 21 + ffDy, true);  // Far-Front (Front-Right)
   }
@@ -527,7 +512,7 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
   buf.fillRect(ox + 10, oy + 22 + bob, 8, 1, skinDeep);
 
   // Near-side legs drawn overlapping lower belly rim for true 3D depth!
-  if (spec.moveId !== 'pogo') {
+  if (spec.moveId !== 'kart') {
     drawLeg(ox + 11 + nhDx, oy + 22 + nhDy, false); // Near-Hind (Hind-Left)
     drawLeg(ox + 20 + nfDx, oy + 22 + nfDy, false); // Near-Front (Front-Left)
   }
@@ -554,12 +539,12 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
     buf.fillRect(backEarX, backEarY, 3, 3, skinMain);
     buf.set(backEarX + 1, backEarY + 1, skinDeep);
   }
-  // Front floppy ear — ALWAYS visible on ALL 8 moves!
+  // Front floppy ear — ALWAYS visible on ALL 9 moves!
   buf.fillRect(frontEarX, frontEarY, 3, 3, skinHighlight);
   buf.set(frontEarX + 1, frontEarY + 1, skinShadow);
 
   // ---------------------------------------------------------------------------
-  // 8) SLIM, READABLE MOVE GEAR (All 8 Moves — keeping face, ear & belly clear!)
+  // 8) SLIM, READABLE MOVE GEAR (All 9 Moves — keeping face, ear & belly clear!)
   // ---------------------------------------------------------------------------
   if (spec.moveId === 'trot') {
     // Cozy knotted farm bandana around neck + fluttering ribbon tail
@@ -631,11 +616,6 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
     buf.set(wx, wy, PALETTE.ironLight);
     // Slim axle harness strap on back
     buf.fillRect(wx, oy + 14 + bob, 2, 6, spec.accentDarkHex);
-  } else if (spec.moveId === 'pogo') {
-    // Slim colored sport headband tucked behind ears + neat back saddle
-    buf.fillRect(ox + 12, oy + 13 + bob, 5, 4, spec.accentHex);
-    buf.fillRect(ox + 13, oy + 13 + bob, 3, 1, spec.accentLightHex);
-    buf.fillRect(headX - 4, headY - 4, 6, 2, spec.accentHex);
   } else if (spec.moveId === 'flap') {
     // Cute compact cardboard farm wings hinged high on the UPPER BACK (never hides belly or face!)
     const wingTipDy = isAirRise ? -6 : isAirFall ? -3 : FLAP_WING_OFFSETS[f]!;
@@ -655,19 +635,79 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
     buf.fillPolygon(wingPoly, PALETTE.hayMid);
     buf.drawLine(hingeX + 1, hingeY - 1, tipX + 1, tipY - 1, PALETTE.hayLight);
     buf.drawLine(Math.round((hingeX + tipX) * 0.5), Math.round((hingeY + tipY) * 0.5) - 1, Math.round((hingeX + tipX) * 0.5), Math.round((hingeY + tipY) * 0.5) + 2, PALETTE.woodDark);
+  } else if (spec.moveId === 'blink') {
+    // Crisp anime martial-arts headband with long fluttering twin tails behind the ears!
+    buf.fillRect(headX - 4, headY - 4, 7, 2, PALETTE.creamLight);
+    buf.fillRect(headX - 3, headY - 4, 5, 1, spec.accentHex);
+    const wave = f % 4 < 2 ? 0 : 1;
+    buf.fillRect(headX - 10, headY - 5 + wave, 6, 2, spec.accentLightHex);
+    buf.fillRect(headX - 13, headY - 4 - wave, 4, 1, PALETTE.creamLight);
+    // Crisp white belt sash around waist
+    buf.fillRect(ox + 13, oy + 12 + bob, 3, 10, PALETTE.creamLight);
+    buf.fillRect(ox + 14, oy + 13 + bob, 1, 8, spec.accentHex);
+  } else if (spec.moveId === 'kart') {
+    // Compact rustic wood/iron mini farm kart framing the lower body — snout, eyes & floppy ears stay 100% clear above the hood!
+    const ky = oy + 19 + bob;
+    // Wooden plank body + iron nose guard
+    buf.fillRect(ox + 6, ky, 22, 6, PALETTE.woodMid);
+    buf.fillRect(ox + 7, ky, 20, 2, PALETTE.woodHighlight);
+    buf.fillRect(ox + 6, ky + 4, 22, 2, PALETTE.woodDark);
+    // Player-colored racing side stripe
+    buf.fillRect(ox + 8, ky + 2, 16, 2, spec.accentHex);
+    buf.fillRect(ox + 10, ky + 2, 8, 1, spec.accentLightHex);
+    // Slanted front hood + tiny iron steering wheel in front of pig chest
+    buf.fillRect(ox + 26, ky - 1, 3, 5, PALETTE.ironMid);
+    buf.fillRect(ox + 27, ky, 2, 2, PALETTE.ironLight);
+    buf.fillRect(ox + 22, ky - 3, 2, 3, PALETTE.ironDark);
+    buf.fillRect(ox + 21, ky - 4, 4, 1, PALETTE.ironLight);
+    // Two chunky spinning rubber/iron kart wheels!
+    const drawKartWheel = (wx: number, wy: number): void => {
+      buf.fillEllipse(wx, wy, 4, 4, PALETTE.ironDark);
+      buf.fillEllipse(wx, wy, 2, 2, PALETTE.ironLight);
+      const sp = f % 4;
+      if (sp === 0 || sp === 2) {
+        buf.set(wx - 1, wy, PALETTE.creamLight);
+        buf.set(wx + 1, wy, PALETTE.creamLight);
+      } else {
+        buf.set(wx, wy - 1, PALETTE.creamLight);
+        buf.set(wx, wy + 1, PALETTE.creamLight);
+      }
+      buf.set(wx, wy, spec.accentHex);
+    };
+    drawKartWheel(ox + 10, ky + 6);
+    drawKartWheel(ox + 24, ky + 6);
   }
 
   // ---------------------------------------------------------------------------
   // 9) SLIM, NON-OCCLUDING ITEM GEAR (All remaining items in dedicated clean slots!)
   // ---------------------------------------------------------------------------
-  if (spec.itemId === 'oil') {
-    // Neat little oil jug slung low on rear hip
-    buf.fillRect(ox + 7, oy + 16 + bob, 5, 6, PALETTE.oilMid);
-    buf.fillRect(ox + 8, oy + 17 + bob, 2, 3, PALETTE.oilLight);
-    buf.fillRect(ox + 8, oy + 15 + bob, 3, 1, PALETTE.woodLight);
+  if (spec.itemId === 'slime') {
+    // Chunky green goo jar slung on rear hip with animated dripping slime glob
+    buf.fillRect(ox + 7, oy + 15 + bob, 5, 6, '#3D6B2A');
+    buf.fillRect(ox + 8, oy + 16 + bob, 3, 4, '#6DB83E');
+    buf.fillRect(ox + 8, oy + 16 + bob, 1, 2, '#A4E058');
+    buf.fillRect(ox + 8, oy + 14 + bob, 3, 1, PALETTE.woodLight);
     if (f % 4 < 2) {
-      buf.fillRect(ox + 5, oy + 21 + bob, 2, 2, PALETTE.oilDark);
+      buf.fillRect(ox + 5, oy + 20 + bob, 2, 2, '#6DB83E');
     }
+  } else if (spec.itemId === 'bomb') {
+    // Compact round black iron bomb with sizzling spark fuse slung at rear hip
+    buf.fillEllipse(ox + 8, oy + 17 + bob, 3, 3, PALETTE.ironDark);
+    buf.set(ox + 7, oy + 16 + bob, PALETTE.ironLight);
+    buf.fillRect(ox + 7, oy + 13 + bob, 2, 2, PALETTE.ironMid);
+    buf.set(ox + 6, oy + 12 + bob, PALETTE.hayLight);
+    buf.set(ox + 5, oy + 11 + bob, f % 2 === 0 ? PALETTE.flameYellow : PALETTE.flameOrange);
+  } else if (spec.itemId === 'lasso') {
+    // Coiled hemp farm lasso rope hung cleanly on the saddle flank
+    buf.fillRect(ox + 9, oy + 11 + bob, 6, 5, PALETTE.hayMid);
+    buf.fillRect(ox + 10, oy + 12 + bob, 4, 3, skinMain);
+    buf.fillRect(ox + 9, oy + 11 + bob, 6, 1, PALETTE.hayLight);
+    buf.fillRect(ox + 10, oy + 15 + bob, 4, 1, PALETTE.hayDark);
+  } else if (spec.itemId === 'swap') {
+    // Crisp pure-white & iron spatial swap talisman tag on upper back harness
+    buf.fillRect(ox + 10, oy + 8 + bob, 5, 5, '#FFFFFF');
+    buf.fillRect(ox + 11, oy + 9 + bob, 3, 3, PALETTE.ironDark);
+    buf.set(ox + 12, oy + 10 + bob, '#FFFFFF');
   } else if (spec.itemId === 'glider') {
     if (gliderOpen) {
       // Crisp canvas & wood hang-glider floating cleanly OVERHEAD (y = 3..8) — zero face/ear overlap!
@@ -924,32 +964,84 @@ function buildRocketFlameFrame(variant: number): Texture {
   return makeNearestTex(buf);
 }
 
-/** Glossy dark oil spill dropped onto track by Oil item. */
-function buildOilPuddleTexture(): Texture {
-  const buf = new PixelBuffer(46, 10);
-  buf.fillEllipse(23, 5, 20, 3, PALETTE.oilDark);
-  buf.fillEllipse(23, 5, 16, 2, PALETTE.oilMid);
-  buf.fillRect(12, 4, 8, 1, PALETTE.puddleLight);
-  buf.fillRect(26, 4, 6, 1, PALETTE.oilLight);
+/** Chunky sticky green slime glob splattered onto track by Slime item. */
+function buildSlimePatchTexture(): Texture {
+  const buf = new PixelBuffer(46, 12);
+  buf.fillEllipse(23, 6, 20, 4, '#3D6B2A');
+  buf.fillEllipse(23, 5, 16, 3, '#6DB83E');
+  buf.fillRect(12, 4, 7, 1, '#A4E058');
+  buf.fillRect(26, 4, 6, 1, '#A4E058');
+  buf.fillEllipse(15, 3, 3, 2, '#6DB83E');
+  buf.set(14, 2, '#A4E058');
+  buf.fillEllipse(31, 4, 2, 2, '#6DB83E');
   buf.applyOutline(PALETTE.outline);
   return makeNearestTex(buf);
 }
 
-/** Ignited burning Oil puddle frames (Rocket/Flame + Oil synergy!). */
-function buildBurningOilFrames(): Texture[] {
+/** Round black pixel iron bomb with animated sparkling fuse (2 frames). */
+function buildBombFrames(): Texture[] {
   return [0, 1].map((phase) => {
-    const buf = new PixelBuffer(46, 20);
-    buf.fillEllipse(23, 15, 20, 3, PALETTE.oilDark);
-    buf.fillEllipse(23, 15, 16, 2, PALETTE.flameOrange);
-    const flames = phase === 0 ? [10, 18, 26, 33] : [12, 21, 29, 36];
-    for (const fx of flames) {
-      buf.fillRect(fx, 8, 4, 7, PALETTE.flameOrange);
-      buf.fillRect(fx + 1, 5, 2, 8, PALETTE.flameYellow);
-      buf.set(fx + 1, 4, PALETTE.creamLight);
+    const buf = new PixelBuffer(18, 18);
+    buf.fillEllipse(9, 11, 5, 5, PALETTE.ironDark);
+    buf.fillEllipse(8, 10, 3, 3, PALETTE.ironMid);
+    buf.fillRect(6, 8, 2, 2, PALETTE.ironLight);
+    // Fuse neck + wick
+    buf.fillRect(8, 5, 3, 2, PALETTE.ironMid);
+    buf.drawLine(9, 5, 12, 2, PALETTE.hayMid);
+    // Animated spark star
+    if (phase === 0) {
+      buf.fillRect(11, 1, 3, 3, PALETTE.flameOrange);
+      buf.set(12, 2, PALETTE.flameYellow);
+    } else {
+      buf.fillRect(12, 1, 3, 2, PALETTE.flameYellow);
+      buf.set(13, 2, '#FFFFFF');
+      buf.set(11, 3, PALETTE.flameOrange);
     }
     buf.applyOutline(PALETTE.outline);
     return makeNearestTex(buf);
   });
+}
+
+/** Crisp pixel bomb explosion burst frames (3 frames, zero blur/glow). */
+function buildBombExplosionFrames(): Texture[] {
+  return [0, 1, 2].map((phase) => {
+    const buf = new PixelBuffer(44, 44);
+    const c = 22;
+    if (phase === 0) {
+      buf.fillEllipse(c, c, 12, 12, PALETTE.flameOrange);
+      buf.fillEllipse(c, c, 8, 8, PALETTE.flameYellow);
+      buf.fillEllipse(c, c, 4, 4, '#FFFFFF');
+    } else if (phase === 1) {
+      buf.fillEllipse(c, c, 17, 17, PALETTE.barnRedLight);
+      buf.fillEllipse(c - 5, c - 4, 7, 7, PALETTE.flameOrange);
+      buf.fillEllipse(c + 5, c + 3, 7, 7, PALETTE.flameOrange);
+      buf.fillEllipse(c, c, 10, 10, PALETTE.flameYellow);
+      buf.fillEllipse(c, c, 5, 5, PALETTE.creamLight);
+    } else {
+      buf.fillEllipse(c - 8, c - 6, 6, 6, PALETTE.puddleMid);
+      buf.fillEllipse(c + 7, c - 5, 5, 5, PALETTE.puddleLight);
+      buf.fillEllipse(c - 5, c + 7, 5, 5, PALETTE.puddleMid);
+      buf.fillEllipse(c + 8, c + 6, 6, 6, PALETTE.ironMid);
+      buf.fillEllipse(c, c, 7, 7, PALETTE.flameOrange);
+    }
+    buf.applyOutline(PALETTE.outline);
+    return makeNearestTex(buf);
+  });
+}
+
+/** Physical wooden log chunk left behind by 1st-place Swap substitution. */
+function buildDecoyLogTexture(): Texture {
+  const buf = new PixelBuffer(22, 14);
+  buf.fillRect(2, 2, 18, 10, PALETTE.woodMid);
+  buf.fillRect(3, 3, 16, 2, PALETTE.woodHighlight);
+  buf.fillRect(2, 9, 18, 3, PALETTE.woodDark);
+  // Bark texture & cut wood rings on right face
+  buf.fillRect(6, 5, 5, 1, PALETTE.woodDeep);
+  buf.fillRect(10, 7, 4, 1, PALETTE.woodDeep);
+  buf.fillEllipse(18, 7, 2, 4, PALETTE.creamMid);
+  buf.set(18, 7, PALETTE.woodDark);
+  buf.applyOutline(PALETTE.outline);
+  return makeNearestTex(buf);
 }
 
 /** Rising warm pixel thermal updraft column vented by Flame item (2 animation frames). */
@@ -1015,8 +1107,10 @@ function buildChunkyParticle(
 export function createRaceVisualAssets(): RaceVisualAssets {
   return {
     rocketFlameFrames: [0, 1, 2].map((v) => buildRocketFlameFrame(v)),
-    oilPuddle: buildOilPuddleTexture(),
-    burningOilFrames: buildBurningOilFrames(),
+    slimePatch: buildSlimePatchTexture(),
+    bombFrames: buildBombFrames(),
+    bombExplosionFrames: buildBombExplosionFrames(),
+    decoyLog: buildDecoyLogTexture(),
     thermalColumnFrames: buildThermalColumnFrames(),
     shockwaveRing: buildShockwaveRingTexture(),
     particles: {
@@ -1026,7 +1120,7 @@ export function createRaceVisualAssets(): RaceVisualAssets {
       smoke: buildChunkyParticle(PALETTE.puddleMid, PALETTE.puddleLight, PALETTE.ironDark, 5),
       steam: buildChunkyParticle('#F5EFE2', '#FFFFFF', '#585D66', 5),
       straw: buildChunkyParticle(PALETTE.hayMid, PALETTE.hayLight, PALETTE.woodDeep, 5),
-      oil: buildChunkyParticle(PALETTE.oilDark, PALETTE.puddleLight, PALETTE.outline, 5),
+      slime: buildChunkyParticle('#6DB83E', '#A4E058', '#241712', 5),
       ember: buildChunkyParticle(PALETTE.flameYellow, PALETTE.creamLight, PALETTE.flameOrange, 4),
       water: buildChunkyParticle(PALETTE.goggleBlue, PALETTE.creamLight, PALETTE.goggleBlueDark, 4),
       magnet: buildChunkyParticle(PALETTE.goggleBlueLight, PALETTE.creamLight, PALETTE.outline, 4),

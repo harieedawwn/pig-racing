@@ -126,9 +126,11 @@ export class RaceScene {
   private midHills: TilingSprite | null = null;
   private nearHills: TilingSprite | null = null;
   private worldContainer = new Container();
-  private oilLayer = new Container();
+  private slimeLayer = new Container();
   private thermalLayer = new Container();
+  private bombLayer = new Container();
   private shockwaveLayer = new Container();
+  private fxGraphics = new Graphics();
   private magnetGraphics = new Graphics();
   private particleLayer = new Container();
   private windStreaks: WindStreakVisual[] = [];
@@ -140,7 +142,10 @@ export class RaceScene {
   private gateSprite: Sprite | null = null;
   private haySprites: Sprite[] = [];
   private pigVisuals: PigVisual[] = [];
-  private oilSprites = new Map<number, Sprite>();
+  private slimeSprites = new Map<number, Sprite>();
+  private bombSprites = new Map<number, Sprite>();
+  private explosionSprites = new Map<number, Sprite>();
+  private decoyLogSprites = new Map<number, Sprite>();
   private thermalSprites = new Map<number, Sprite>();
   private shockwaveSprites = new Map<number, Sprite>();
   private particles: RaceParticle[] = [];
@@ -398,9 +403,11 @@ export class RaceScene {
     gateSprite.position.set(this.sim.gateBody.position.x, this.sim.gateBody.position.y);
     this.gateSprite = gateSprite;
 
-    this.oilLayer = new Container();
+    this.slimeLayer = new Container();
     this.thermalLayer = new Container();
+    this.bombLayer = new Container();
     this.shockwaveLayer = new Container();
+    this.fxGraphics = new Graphics();
     this.magnetGraphics = new Graphics();
 
     // Foreground Overpass barn roofs (rendered right above/around pigs so pigs visibly run underneath!)
@@ -475,13 +482,15 @@ export class RaceScene {
     this.worldContainer.addChild(
       terrainLayer,
       propLayer,
-      this.oilLayer,
+      this.slimeLayer,
       this.thermalLayer,
       hayLayer,
+      this.bombLayer,
       pigLayer,
       overpassLayer,
       windLayer,
       this.shockwaveLayer,
+      this.fxGraphics,
       this.magnetGraphics,
       gateSprite,
       this.particleLayer,
@@ -698,11 +707,20 @@ export class RaceScene {
           (vis.frameIdx === 0 || vis.frameIdx === 4)
         ) {
           const speedNorm = Math.min(1, speed / 4.2);
-          if (pig.loadout.moveId === 'wheel' && pig.surface !== 'mud' && pig.surface !== 'stream') {
+          if (pig.loadout.moveId === 'kart' && pig.surface !== 'mud' && pig.surface !== 'stream') {
+            foleyAudio.playKartPutter(speedNorm);
+          } else if (pig.loadout.moveId === 'wheel' && pig.surface !== 'mud' && pig.surface !== 'stream') {
             foleyAudio.playWheelRattle(speedNorm);
           } else {
             foleyAudio.playHoofStep(pig.surface, speedNorm);
           }
+        }
+
+        // Anime crouch windup right before Blink instant transmission!
+        if (pig.blinkWindup > 0) {
+          vis.sprite.scale.set(1.08, 0.84);
+        } else {
+          vis.sprite.scale.set(1, 1);
         }
 
         const isDazed =
@@ -807,28 +825,101 @@ export class RaceScene {
   private syncWorldPhenomena(): void {
     if (!this.fxArt) return;
 
-    // 1) Dropped Oil puddles (and burning oil flames!)
-    const activeOilIds = new Set<number>();
-    const burnFrame = Math.floor(this.worldClock * 12) % this.fxArt.burningOilFrames.length;
-    for (const p of this.sim.oilPuddles) {
-      activeOilIds.add(p.id);
-      let sp = this.oilSprites.get(p.id);
+    // 1) Dropped sticky green Slime patches
+    const activeSlimeIds = new Set<number>();
+    for (const s of this.sim.slimePatches) {
+      activeSlimeIds.add(s.id);
+      let sp = this.slimeSprites.get(s.id);
       if (!sp) {
-        sp = new Sprite(this.fxArt.oilPuddle);
+        sp = new Sprite(this.fxArt.slimePatch);
         sp.anchor.set(0.5, 0.72);
-        sp.position.set(Math.round(p.x), Math.round(p.y));
-        sp.rotation = p.slopeRad;
-        this.oilLayer.addChild(sp);
-        this.oilSprites.set(p.id, sp);
+        sp.position.set(Math.round(s.x), Math.round(s.y));
+        sp.rotation = s.slopeRad;
+        this.slimeLayer.addChild(sp);
+        this.slimeSprites.set(s.id, sp);
       }
-      sp.texture = p.burning ? this.fxArt.burningOilFrames[burnFrame]! : this.fxArt.oilPuddle;
-      sp.alpha = Math.min(1, p.life / 1.5);
+      sp.alpha = Math.min(1, s.life / 1.5);
     }
-    for (const [id, sp] of this.oilSprites.entries()) {
-      if (!activeOilIds.has(id)) {
-        this.oilLayer.removeChild(sp);
+    for (const [id, sp] of this.slimeSprites.entries()) {
+      if (!activeSlimeIds.has(id)) {
+        this.slimeLayer.removeChild(sp);
         sp.destroy();
-        this.oilSprites.delete(id);
+        this.slimeSprites.delete(id);
+      }
+    }
+
+    // 1b) Rolling physical Bombs with sparkling fuse
+    const activeBombIds = new Set<number>();
+    const bombFrame = Math.floor(this.worldClock * 14) % this.fxArt.bombFrames.length;
+    for (const b of this.sim.bombs) {
+      activeBombIds.add(b.id);
+      let sp = this.bombSprites.get(b.id);
+      if (!sp) {
+        sp = new Sprite(this.fxArt.bombFrames[0]!);
+        sp.anchor.set(0.5, 0.6);
+        this.bombLayer.addChild(sp);
+        this.bombSprites.set(b.id, sp);
+      }
+      sp.texture = this.fxArt.bombFrames[bombFrame]!;
+      sp.position.set(Math.round(b.body.position.x), Math.round(b.body.position.y));
+      sp.rotation = b.body.angle;
+    }
+    for (const [id, sp] of this.bombSprites.entries()) {
+      if (!activeBombIds.has(id)) {
+        this.bombLayer.removeChild(sp);
+        sp.destroy();
+        this.bombSprites.delete(id);
+      }
+    }
+
+    // 1c) Crisp pixel Bomb Explosions
+    const activeExIds = new Set<number>();
+    for (const ex of this.sim.bombExplosions) {
+      activeExIds.add(ex.id);
+      let sp = this.explosionSprites.get(ex.id);
+      if (!sp) {
+        sp = new Sprite(this.fxArt.bombExplosionFrames[0]!);
+        sp.anchor.set(0.5, 0.5);
+        this.shockwaveLayer.addChild(sp);
+        this.explosionSprites.set(ex.id, sp);
+      }
+      const prog = Math.max(0, Math.min(0.99, ex.age / ex.maxLife));
+      const frameIdx = Math.min(
+        this.fxArt.bombExplosionFrames.length - 1,
+        Math.floor(prog * this.fxArt.bombExplosionFrames.length),
+      );
+      sp.texture = this.fxArt.bombExplosionFrames[frameIdx]!;
+      sp.position.set(Math.round(ex.x), Math.round(ex.y));
+      sp.alpha = 1 - prog * 0.45;
+    }
+    for (const [id, sp] of this.explosionSprites.entries()) {
+      if (!activeExIds.has(id)) {
+        this.shockwaveLayer.removeChild(sp);
+        sp.destroy();
+        this.explosionSprites.delete(id);
+      }
+    }
+
+    // 1d) Physical wooden Decoy Logs left by 1st-place Swap substitution
+    const activeLogIds = new Set<number>();
+    for (const log of this.sim.decoyLogs) {
+      activeLogIds.add(log.id);
+      let sp = this.decoyLogSprites.get(log.id);
+      if (!sp) {
+        sp = new Sprite(this.fxArt.decoyLog);
+        sp.anchor.set(0.5, 0.5);
+        this.bombLayer.addChild(sp);
+        this.decoyLogSprites.set(log.id, sp);
+      }
+      sp.position.set(Math.round(log.body.position.x), Math.round(log.body.position.y));
+      sp.rotation = log.body.angle;
+      sp.alpha = Math.min(1, log.life / 0.8);
+    }
+    for (const [id, sp] of this.decoyLogSprites.entries()) {
+      if (!activeLogIds.has(id)) {
+        this.bombLayer.removeChild(sp);
+        sp.destroy();
+        this.decoyLogSprites.delete(id);
       }
     }
 
@@ -887,7 +978,101 @@ export class RaceScene {
       }
     }
 
-    // 4) Magnet pixel spark arcs between horseshoe magnet pigs and targets
+    // 4) Crisp pixel FX overlay: Blink speed-slash + afterimages, Lasso hemp rope, Swap pure-white implosion!
+    this.fxGraphics.clear();
+
+    // 4a) BLINK: Crisp anime horizontal pixel speed-slash lines + 3 fading pixel silhouette afterimages (NO blur/glow!)
+    for (const bt of this.sim.blinkTrails) {
+      const prog = Math.max(0, Math.min(1, bt.age / bt.maxLife));
+      const inv = 1 - prog;
+      const accentNum = Number.parseInt(bt.accentHex.replace('#', ''), 16) || 0xebba46;
+      const dx = bt.toX - bt.fromX;
+      const dy = bt.toY - bt.fromY;
+
+      // 3 fading stepped pixel pig silhouette afterimages behind origin -> mid path
+      for (let g = 0; g < 3; g++) {
+        const t = g * 0.28;
+        const gx = Math.round(bt.fromX + dx * t);
+        const gy = Math.round(bt.fromY + dy * t);
+        const stepAlpha = Math.max(0, inv * (0.65 - g * 0.16));
+        if (stepAlpha <= 0.05) continue;
+        // Crisp stepped pixel silhouette block (torso + head + snout + ear)
+        this.fxGraphics
+          .rect(gx - 9, gy - 5, 16, 10)
+          .rect(gx + 5, gy - 4, 6, 7)
+          .rect(gx + 10, gy - 2, 3, 3)
+          .rect(gx + 4, gy - 8, 3, 3)
+          .fill({ color: g === 0 ? 0xffffff : accentNum, alpha: stepAlpha });
+      }
+
+      // 4 crisp horizontal anime pixel speed-slash lines spanning the warp path!
+      const slashOffsets = [-7, -2, 3, 7] as const;
+      for (let s = 0; s < slashOffsets.length; s++) {
+        const sy = Math.round(bt.fromY + dy * 0.5 + slashOffsets[s]!);
+        const sx0 = Math.round(bt.fromX - 6 + s * 4);
+        const len = Math.max(12, Math.round(dx + 10 - s * 5));
+        const thick = s === 1 ? 2 : 1;
+        this.fxGraphics
+          .rect(sx0, sy, len, thick)
+          .fill({ color: s % 2 === 0 ? 0xffffff : accentNum, alpha: inv * 0.92 });
+      }
+    }
+
+    // 4b) LASSO: Taut pixel hemp rope + end loop
+    for (const ll of this.sim.lassoLinks) {
+      const inv = 1 - Math.max(0, Math.min(1, ll.age / ll.maxLife));
+      const steps = Math.max(8, Math.round(Math.hypot(ll.toX - ll.fromX, ll.toY - ll.fromY) / 4));
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const sag = Math.sin(t * Math.PI) * 3 * (1 - inv);
+        const rx = Math.round(ll.fromX + (ll.toX - ll.fromX) * t);
+        const ry = Math.round(ll.fromY + (ll.toY - ll.fromY) * t + sag);
+        this.fxGraphics.rect(rx, ry, 2, 2).fill({ color: 0x241712, alpha: inv });
+        this.fxGraphics.rect(rx, ry, 1, 1).fill({ color: 0xe6c26e, alpha: inv });
+      }
+      // Crisp rope loop around target end
+      this.fxGraphics
+        .rect(Math.round(ll.toX) - 4, Math.round(ll.toY) - 4, 8, 1)
+        .rect(Math.round(ll.toX) - 4, Math.round(ll.toY) + 3, 8, 1)
+        .rect(Math.round(ll.toX) - 4, Math.round(ll.toY) - 3, 1, 6)
+        .rect(Math.round(ll.toX) + 3, Math.round(ll.toY) - 3, 1, 6)
+        .fill({ color: 0xe6c26e, alpha: inv });
+    }
+
+    // 4c) SWAP: Fast, crisp PURE-WHITE pixel circle/ring flash that pops open and rapidly implodes to a point over ~0.18s!
+    // STRICTLY NO smoke, NO fire, NO explosion textures!
+    for (const sf of this.sim.swapFlashes) {
+      const prog = Math.max(0, Math.min(1, sf.age / sf.maxLife));
+      // Quick pop open (0..0.22) then rapid implosion shrink to a 1px point (0.22..1.0)
+      const rNorm = prog < 0.22 ? 0.55 + (prog / 0.22) * 0.45 : Math.max(0, 1 - (prog - 0.22) / 0.78);
+      const radius = Math.max(1, Math.round(16 * rNorm));
+      const cx = Math.round(sf.x);
+      const cy = Math.round(sf.y);
+
+      if (radius <= 2) {
+        this.fxGraphics.rect(cx - 1, cy - 1, 2, 2).fill({ color: 0xffffff, alpha: 1 });
+      } else {
+        // Draw crisp integer-pixel pure-white ring (zero anti-aliasing blur!)
+        const thickness = prog < 0.35 ? 2 : 1;
+        for (let py = -radius; py <= radius; py++) {
+          for (let px = -radius; px <= radius; px++) {
+            const d = Math.hypot(px, py);
+            if (d <= radius && d >= radius - thickness) {
+              this.fxGraphics.rect(cx + px, cy + py, 1, 1).fill({ color: 0xffffff, alpha: 1 });
+            }
+          }
+        }
+        // Bright pure-white core flash during initial pop
+        if (prog < 0.32) {
+          const core = Math.max(2, Math.round(radius * 0.42));
+          this.fxGraphics
+            .rect(cx - core, cy - core, core * 2, core * 2)
+            .fill({ color: 0xffffff, alpha: 0.95 });
+        }
+      }
+    }
+
+    // 5) Magnet pixel spark arcs between horseshoe magnet pigs and targets
     this.magnetGraphics.clear();
     for (const link of this.sim.magnetLinks) {
       const steps = 6;
@@ -940,30 +1125,27 @@ export class RaceScene {
       }
       case 'rocket_sputter':
         foleyAudio.playRocketSputter();
-        this.spawnParticles(ev.x, ev.y, 'steam', 5, -18, -34);
+        this.spawnParticles(ev.x, ev.y, 'steam', 6, -18, -36);
         this.spawnParticles(ev.x, ev.y, 'water', 3, -14, -22);
         break;
       case 'spring_hop':
         foleyAudio.playSpringBoing(0);
         this.spawnParticles(ev.x, ev.y, 'dust', 4, -12, -16);
         break;
-      case 'pogo_hop': {
-        const combo = ev.combo ?? 0;
-        foleyAudio.playSpringBoing(combo);
-        this.spawnParticles(ev.x, ev.y, 'dust', 4, -12, -16);
-        if (combo >= 1) {
-          // Crisp horizontal ground dust ring signaling active Pogo Rhythm Combo Chain!
-          this.spawnParticles(ev.x - 4, ev.y + 2, 'dust', 2 + Math.min(2, combo), -44, -8);
-          this.spawnParticles(ev.x + 4, ev.y + 2, 'dust', 2 + Math.min(2, combo), 44, -8);
-          if (combo >= 2) {
-            this.spawnParticles(ev.x, ev.y + 1, 'spark', 2, 0, -24);
-          }
-        }
-        break;
-      }
       case 'flap_wing':
         foleyAudio.playFlapWing();
         this.spawnParticles(ev.x, ev.y, 'dust', 2, -20, 12);
+        break;
+      case 'blink_warp':
+        foleyAudio.playBlinkWarp();
+        break;
+      case 'kart_spark':
+        this.spawnParticles(ev.x, ev.y, 'spark', 2, -32, -14);
+        break;
+      case 'kart_turbo':
+        foleyAudio.playKartTurbo();
+        this.spawnParticles(ev.x, ev.y, 'spark', 6, -44, -18);
+        this.spawnParticles(ev.x, ev.y, 'ember', 4, -36, -12);
         break;
       case 'wind_gust':
         foleyAudio.playWindHowl();
@@ -984,21 +1166,9 @@ export class RaceScene {
       case 'struggle_hop':
         this.spawnParticles(ev.x, ev.y, 'dust', 4, -8, -22);
         break;
-      case 'oil_drop':
-        foleyAudio.playOilDrip();
-        this.spawnParticles(ev.x, ev.y, 'oil', 3, -10, -18);
-        break;
-      case 'oil_ignite':
-        foleyAudio.playFlamePuff();
-        this.spawnParticles(ev.x, ev.y, 'ember', 6, 0, -48);
-        break;
-      case 'oil_slip':
-        foleyAudio.playOilDrip();
-        this.spawnParticles(ev.x, ev.y, 'oil', 5, -18, -36);
-        break;
       case 'skis_surge':
         foleyAudio.playSkisGlide();
-        this.spawnParticles(ev.x - 8, ev.y, 'oil', 4, -36, -24);
+        this.spawnParticles(ev.x - 8, ev.y, 'water', 3, -36, -24);
         this.spawnParticles(ev.x - 8, ev.y, 'spark', 2, -28, -16);
         break;
       case 'flame_vent':
@@ -1062,6 +1232,44 @@ export class RaceScene {
         foleyAudio.playBalloonPop();
         this.spawnParticles(ev.x, ev.y, 'chili', 6, 0, -38);
         this.spawnParticles(ev.x, ev.y, 'smoke', 4, 0, -22);
+        break;
+      case 'slime_drop':
+        foleyAudio.playSlimeGlop();
+        this.spawnParticles(ev.x, ev.y, 'slime', 4, -12, -22);
+        break;
+      case 'slime_hit':
+        foleyAudio.playSlimeGlop();
+        this.spawnParticles(ev.x, ev.y, 'slime', 5, -16, -30);
+        break;
+      case 'slime_drip':
+        this.spawnParticles(ev.x, ev.y, 'slime', 2, -8, -14);
+        break;
+      case 'bomb_drop':
+        foleyAudio.playBombFuse();
+        this.spawnParticles(ev.x, ev.y - 4, 'spark', 2, -10, -18);
+        break;
+      case 'bomb_quench':
+        foleyAudio.playBombQuench();
+        this.spawnParticles(ev.x, ev.y, 'steam', 6, 0, -38);
+        this.spawnParticles(ev.x, ev.y, 'water', 4, 0, -26);
+        break;
+      case 'bomb_blast':
+        foleyAudio.playBombBlast();
+        this.spawnParticles(ev.x, ev.y, 'spark', 8, 0, -48);
+        this.spawnParticles(ev.x, ev.y, 'ember', 6, 0, -42);
+        this.spawnParticles(ev.x, ev.y, 'smoke', 5, 0, -28);
+        break;
+      case 'lasso_yank':
+        foleyAudio.playLassoWhip();
+        this.spawnParticles(ev.x, ev.y, 'dust', 4, 18, -16);
+        this.spawnParticles(ev.x, ev.y, 'spark', 2, 22, -12);
+        break;
+      case 'swap_implode':
+        // Strictly NO smoke, NO fire, NO explosion particles — pure-white implosion ring only!
+        foleyAudio.playSwapImplode();
+        break;
+      case 'swap_log':
+        foleyAudio.playSwapImplode();
         break;
       case 'photo_finish':
         this.photoFinishSlowTimer = 0.6;
@@ -1215,8 +1423,10 @@ export class RaceScene {
 
     if (this.fxArt) {
       this.fxArt.rocketFlameFrames.forEach((t) => t.destroy(true));
-      this.fxArt.oilPuddle.destroy(true);
-      this.fxArt.burningOilFrames.forEach((t) => t.destroy(true));
+      this.fxArt.slimePatch.destroy(true);
+      this.fxArt.bombFrames.forEach((t) => t.destroy(true));
+      this.fxArt.bombExplosionFrames.forEach((t) => t.destroy(true));
+      this.fxArt.decoyLog.destroy(true);
       this.fxArt.thermalColumnFrames.forEach((t) => t.destroy(true));
       this.fxArt.shockwaveRing.destroy(true);
       Object.values(this.fxArt.particles).forEach((t) => t.destroy(true));

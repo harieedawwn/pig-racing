@@ -31,16 +31,15 @@ export type RaceEventKind =
   | 'rocket_burst'
   | 'rocket_sputter'
   | 'spring_hop'
-  | 'pogo_hop'
   | 'flap_wing'
   | 'burrow_dig'
+  | 'blink_warp'
+  | 'kart_spark'
+  | 'kart_turbo'
   | 'landing_thud'
   | 'overpass_bonk'
   | 'wind_gust'
   | 'struggle_hop'
-  | 'oil_drop'
-  | 'oil_ignite'
-  | 'oil_slip'
   | 'skis_surge'
   | 'flame_vent'
   | 'flame_jostle'
@@ -55,6 +54,15 @@ export type RaceEventKind =
   | 'anchor_dig'
   | 'anchor_snag'
   | 'balloon_pop'
+  | 'slime_drop'
+  | 'slime_hit'
+  | 'slime_drip'
+  | 'bomb_drop'
+  | 'bomb_quench'
+  | 'bomb_blast'
+  | 'lasso_yank'
+  | 'swap_implode'
+  | 'swap_log'
   | 'photo_finish'
   | 'pig_finish'
   | 'race_complete';
@@ -70,18 +78,78 @@ export interface RaceEvent {
   readonly combo?: number;
 }
 
-/** Visible dark (or ignited burning!) oil slick dropped onto the terrain surface. */
-export interface OilPuddle {
+/** Visible sticky green slime patch splattered onto the track by Slime pigs. */
+export interface SlimePatch {
   readonly id: number;
   readonly x: number;
   readonly y: number;
   readonly slopeRad: number;
   readonly radius: number;
   readonly ownerSlot: number;
-  burning: boolean;
+  readonly slowFactor: number;
   age: number;
   life: number;
   readonly maxLife: number;
+}
+
+/** Real physical rolling fuse bomb dropped behind Bomb pigs. */
+export interface RollingBomb {
+  readonly id: number;
+  readonly body: Matter.Body;
+  readonly ownerSlot: number;
+  fuseRemaining: number;
+  readonly maxFuse: number;
+  age: number;
+}
+
+/** Brief crisp pixel explosion burst when a RollingBomb detonates. */
+export interface BombExplosion {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  age: number;
+  readonly maxLife: number;
+}
+
+/** Anime instant-transmission horizontal speed-slash + fading silhouette afterimages. */
+export interface BlinkTrail {
+  readonly id: number;
+  readonly fromX: number;
+  readonly fromY: number;
+  readonly toX: number;
+  readonly toY: number;
+  readonly accentHex: string;
+  age: number;
+  readonly maxLife: number;
+}
+
+/** Visible taut pixel rope cast by Lasso pigs. */
+export interface LassoLink {
+  readonly id: number;
+  readonly fromX: number;
+  readonly fromY: number;
+  readonly toX: number;
+  readonly toY: number;
+  age: number;
+  readonly maxLife: number;
+}
+
+/** Crisp pure-white pixel circle/ring flash that pops open and implodes inward over ~0.18s. */
+export interface SwapFlash {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  age: number;
+  readonly maxLife: number;
+}
+
+/** Physical wooden log chunk left behind by 1st-place Swap substitution. */
+export interface DecoyLog {
+  readonly id: number;
+  readonly body: Matter.Body;
+  readonly width: number;
+  readonly height: number;
+  life: number;
 }
 
 /** Visible rising hot thermal updraft column vented behind Flame pigs. */
@@ -117,10 +185,7 @@ export interface MagnetLink {
 }
 
 export interface CounterStats {
-  oilDrops: number;
-  oilIgnites: number;
-  oilSlips: number;
-  skisOnOil: number;
+  skisOnSlick: number;
   flameVents: number;
   flameJostles: number;
   gliderInThermal: number;
@@ -131,12 +196,22 @@ export interface CounterStats {
   windDrags: number;
   streamSplashes: number;
   burrowDives: number;
+  blinkWarps: number;
+  kartTurbos: number;
   magnetTugs: number;
   chiliIgnites: number;
   hornBlasts: number;
   fanGusts: number;
   anchorSnags: number;
   balloonPops: number;
+  slimeDrops: number;
+  slimeHits: number;
+  bombDrops: number;
+  bombBlasts: number;
+  bombQuenches: number;
+  lassoYanks: number;
+  swapTriggers: number;
+  swapLogs: number;
   photoFinishes: number;
 }
 
@@ -169,7 +244,10 @@ export interface PigSimState {
   rocketWetTimer: number;
   rocketSputterTimer: number;
   rocketBurstCount: number;
-  pogoCombo: number;
+  blinkWindup: number;
+  kartCharge: number;
+  kartTurboTimer: number;
+  kartSparkTimer: number;
   hopStretch: number;
   burrowing: boolean;
   burrowTimer: number;
@@ -178,7 +256,9 @@ export interface PigSimState {
   coilSnap: number;
   coilCooldown: number;
   skisSurgeTimer: number;
-  oilSlipCooldown: number;
+  slimeSlowTimer: number;
+  slimeSlowFactor: number;
+  slimeDripTimer: number;
   flameHitCooldown: number;
   chiliActive: boolean;
   balloonActive: boolean;
@@ -244,23 +324,34 @@ const CAT_PIG = 0x0002;
 const CAT_HAY = 0x0004;
 const CAT_GATE = 0x0008;
 const CAT_OVERPASS = 0x0010;
+const CAT_BOMB = 0x0020;
 
 /** Maps 1..5 Tune notch cleanly onto [-1, +1] (3 => 0 neutral). */
 function tuneNorm(tune: number): number {
   return Math.max(-1, Math.min(1, (tune - 3) / 2));
 }
 
+function pairKey(idA: number, idB: number): string {
+  return idA < idB ? `${idA}:${idB}` : `${idB}:${idA}`;
+}
+
 /**
  * Deterministic 60Hz Matter.js race simulation engine (zero DOM / Pixi dependencies).
- * Supports 2–4 racers configured with 8 zero-sum Tunable Moves, 12 Physical Counter Items,
- * 3 aerial-counter terrain zones (Overpass, Wind, Stream), 3 emergent synergies, and Photo Finish detection.
+ * Supports 2–4 racers configured with 9 zero-sum Tunable Moves, 15 Physical Counter Items,
+ * 3 aerial-counter terrain zones (Overpass, Wind, Stream), emergent synergies, and Photo Finish detection.
  */
 export class RaceSimulation {
   public readonly track: TrackData;
   public readonly chaosMode: ChaosMode;
   public readonly pigs: PigSimState[] = [];
   public readonly hayBales: HayBaleState[] = [];
-  public readonly oilPuddles: OilPuddle[] = [];
+  public readonly slimePatches: SlimePatch[] = [];
+  public readonly bombs: RollingBomb[] = [];
+  public readonly bombExplosions: BombExplosion[] = [];
+  public readonly blinkTrails: BlinkTrail[] = [];
+  public readonly lassoLinks: LassoLink[] = [];
+  public readonly swapFlashes: SwapFlash[] = [];
+  public readonly decoyLogs: DecoyLog[] = [];
   public readonly thermalColumns: ThermalColumn[] = [];
   public readonly shockwaves: ShockwaveRing[] = [];
   public readonly magnetLinks: MagnetLink[] = [];
@@ -277,10 +368,7 @@ export class RaceSimulation {
   public photoFinishTriggered = false;
   public results: RaceResultEntry[] = [];
   public readonly counterStats: CounterStats = {
-    oilDrops: 0,
-    oilIgnites: 0,
-    oilSlips: 0,
-    skisOnOil: 0,
+    skisOnSlick: 0,
     flameVents: 0,
     flameJostles: 0,
     gliderInThermal: 0,
@@ -291,12 +379,22 @@ export class RaceSimulation {
     windDrags: 0,
     streamSplashes: 0,
     burrowDives: 0,
+    blinkWarps: 0,
+    kartTurbos: 0,
     magnetTugs: 0,
     chiliIgnites: 0,
     hornBlasts: 0,
     fanGusts: 0,
     anchorSnags: 0,
     balloonPops: 0,
+    slimeDrops: 0,
+    slimeHits: 0,
+    bombDrops: 0,
+    bombBlasts: 0,
+    bombQuenches: 0,
+    lassoYanks: 0,
+    swapTriggers: 0,
+    swapLogs: 0,
     photoFinishes: 0,
   };
 
@@ -307,6 +405,10 @@ export class RaceSimulation {
   private readonly bodyToPig = new Map<number, PigSimState>();
   private readonly bodyToHay = new Map<number, HayBaleState>();
   private readonly terrainContacts = new Map<number, number>();
+  private readonly passThroughPairs = new Map<
+    string,
+    { pigA: PigSimState; pigB: PigSimState; timer: number }
+  >();
   private finishCounter = 0;
   private emittedBeats = 0;
   private nextPhenomenonId = 1;
@@ -393,7 +495,7 @@ export class RaceSimulation {
         label: `terrain:${surf}`,
         collisionFilter: {
           category: CAT_TERRAIN,
-          mask: CAT_PIG | CAT_HAY,
+          mask: CAT_PIG | CAT_HAY | CAT_BOMB,
         },
       });
       bodies.push(slab);
@@ -404,13 +506,13 @@ export class RaceSimulation {
       isStatic: true,
       frictionStatic: 0,
       label: 'wall:left',
-      collisionFilter: { category: CAT_TERRAIN, mask: CAT_PIG | CAT_HAY },
+      collisionFilter: { category: CAT_TERRAIN, mask: CAT_PIG | CAT_HAY | CAT_BOMB },
     });
     const rightWall = Matter.Bodies.rectangle(this.track.worldEndX + 18, 120, 48, 700, {
       isStatic: true,
       frictionStatic: 0,
       label: 'wall:right',
-      collisionFilter: { category: CAT_TERRAIN, mask: CAT_PIG | CAT_HAY },
+      collisionFilter: { category: CAT_TERRAIN, mask: CAT_PIG | CAT_HAY | CAT_BOMB },
     });
     bodies.push(leftWall, rightWall);
 
@@ -433,7 +535,7 @@ export class RaceSimulation {
         label: `overpass_beam:${op.id}`,
         collisionFilter: {
           category: CAT_OVERPASS,
-          mask: CAT_PIG | CAT_HAY,
+          mask: CAT_PIG | CAT_HAY | CAT_BOMB,
         },
       });
       // Vertical entry baffle above roof edge so high gliders hit the gable instead of flying over the roof!
@@ -485,7 +587,7 @@ export class RaceSimulation {
         label: `hay:${spawn.id}`,
         collisionFilter: {
           category: CAT_HAY,
-          mask: CAT_TERRAIN | CAT_PIG | CAT_HAY | CAT_OVERPASS,
+          mask: CAT_TERRAIN | CAT_PIG | CAT_HAY | CAT_OVERPASS | CAT_BOMB,
         },
       });
       const state: HayBaleState = {
@@ -514,7 +616,7 @@ export class RaceSimulation {
         label: 'terrain:cobble',
         collisionFilter: {
           category: CAT_TERRAIN,
-          mask: CAT_PIG | CAT_HAY,
+          mask: CAT_PIG | CAT_HAY | CAT_BOMB,
         },
       });
       bodies.push(body);
@@ -542,14 +644,14 @@ export class RaceSimulation {
       const startX = activeSlots[gridPos >= 0 ? gridPos : i] ?? 210;
 
       const isRoll = moveId === 'roll';
-      const bodyW = isRoll ? 22 : moveId === 'spring' || moveId === 'pogo' ? 25 : 26;
+      const bodyW = isRoll ? 22 : moveId === 'spring' ? 25 : 26;
       const bodyH = isRoll ? 20 : 16;
       const chamferR = isRoll ? 9.5 : 7.5;
 
       let density =
         moveId === 'roll'
           ? 0.0048 - mt * 0.0012
-          : moveId === 'wheel'
+          : moveId === 'wheel' || moveId === 'kart'
             ? 0.00305
             : moveId === 'trot' || moveId === 'burrow'
               ? 0.0028
@@ -565,7 +667,7 @@ export class RaceSimulation {
       const restitution =
         itemId === 'coil'
           ? 0.36
-          : moveId === 'spring' || moveId === 'pogo'
+          : moveId === 'spring'
             ? 0.32
             : moveId === 'rocket'
               ? 0.18
@@ -582,7 +684,7 @@ export class RaceSimulation {
         frictionAir:
           moveId === 'roll'
             ? 0.0036
-            : moveId === 'wheel'
+            : moveId === 'wheel' || moveId === 'kart'
               ? 0.0038
               : moveId === 'spring'
                 ? 0.0044
@@ -598,15 +700,19 @@ export class RaceSimulation {
       });
 
       const initialItemCooldown =
-        itemId === 'oil'
-          ? it < 0
-            ? this.rng.range(0.85, 1.3)
-            : this.rng.range(2.2, 3.0)
-          : itemId === 'flame'
-            ? this.rng.range(1.1, 1.9)
-            : itemId === 'horn'
-              ? this.rng.range(1.5, 2.3)
-              : 0;
+        itemId === 'slime'
+          ? this.rng.range(1.1, 1.7)
+          : itemId === 'bomb'
+            ? this.rng.range(1.8, 2.5)
+            : itemId === 'lasso'
+              ? this.rng.range(1.4, 2.1)
+              : itemId === 'swap'
+                ? this.rng.range(3.2, 4.2)
+                : itemId === 'flame'
+                  ? this.rng.range(1.1, 1.9)
+                  : itemId === 'horn'
+                    ? this.rng.range(1.5, 2.3)
+                    : 0;
 
       const pigState: PigSimState = {
         index: i,
@@ -626,17 +732,22 @@ export class RaceSimulation {
         trotTimer: this.rng.range(0.02, 0.14),
         actionCooldown:
           moveId === 'rocket'
-            ? this.rng.range(0.32, 0.72)
-            : moveId === 'spring' || moveId === 'pogo' || moveId === 'flap'
+            ? this.rng.range(0.45, 0.85)
+            : moveId === 'spring' || moveId === 'flap'
               ? this.rng.range(0.15, 0.36)
               : moveId === 'burrow'
                 ? this.rng.range(0.9, 1.5)
-                : 0,
+                : moveId === 'blink'
+                  ? this.rng.range(1.1, 1.65)
+                  : 0,
         burstRemaining: 0,
         rocketWetTimer: 0,
         rocketSputterTimer: 0,
         rocketBurstCount: 0,
-        pogoCombo: 0,
+        blinkWindup: 0,
+        kartCharge: 0,
+        kartTurboTimer: 0,
+        kartSparkTimer: 0,
         hopStretch: 0,
         burrowing: false,
         burrowTimer: 0,
@@ -645,7 +756,9 @@ export class RaceSimulation {
         coilSnap: 0,
         coilCooldown: 0,
         skisSurgeTimer: 0,
-        oilSlipCooldown: 0,
+        slimeSlowTimer: 0,
+        slimeSlowFactor: 1,
+        slimeDripTimer: 0,
         flameHitCooldown: 0,
         chiliActive: false,
         balloonActive: itemId === 'balloon',
@@ -689,6 +802,12 @@ export class RaceSimulation {
         const pigA = this.bodyToPig.get(a.id);
         const pigB = this.bodyToPig.get(b.id);
 
+        // Anti-Glitch Pass-Through for Lasso: cleanly skip ONLY this pig-to-pig pair!
+        if (pigA && pigB && this.passThroughPairs.has(pairKey(a.id, b.id))) {
+          pair.isActive = false;
+          continue;
+        }
+
         if (pigA && b.label.startsWith('terrain:')) {
           this.terrainContacts.set(a.id, (this.terrainContacts.get(a.id) ?? 0) + 1);
           this.onPigTerrainTouch(pigA, b.label.slice(8) as SurfaceKind);
@@ -714,6 +833,15 @@ export class RaceSimulation {
           this.onPigVsHay(pigA, hayB);
         } else if (pigB && hayA) {
           this.onPigVsHay(pigB, hayA);
+        }
+      }
+    });
+
+    Matter.Events.on(this.physics.engine, 'collisionActive', (ev) => {
+      if (this.passThroughPairs.size === 0) return;
+      for (const pair of ev.pairs) {
+        if (this.passThroughPairs.has(pairKey(pair.bodyA.id, pair.bodyB.id))) {
+          pair.isActive = false;
         }
       }
     });
@@ -755,7 +883,7 @@ export class RaceSimulation {
     pig.overpassBonkCooldown = 0.42;
     pig.jumpSuppressTimer = 0.68;
     pig.gliderOpen = false;
-    pig.pogoCombo = 0;
+    pig.blinkWindup = 0;
     this.counterStats.overpassBonks += 1;
 
     // Pop Balloon on roof bonk!
@@ -809,6 +937,11 @@ export class RaceSimulation {
   private onPigTerrainTouch(pig: PigSimState, surf: SurfaceKind): void {
     if (this.phase !== 'racing') return;
 
+    // Kart landing off a ramp or drop charges Mini-Turbo!
+    if (pig.loadout.moveId === 'kart' && pig.prevVy > 2.0 && pig.kartTurboTimer <= 0) {
+      pig.kartCharge = Math.min(1, pig.kartCharge + 0.56);
+    }
+
     // Coil hard-landing rebound converts vertical impact into forward snap (amplified with Spring!)
     const coilLandingThreshold = pig.loadout.moveId === 'spring' ? 3.1 : 3.45;
     if (pig.loadout.itemId === 'coil' && pig.prevVy > coilLandingThreshold && pig.coilCooldown <= 0) {
@@ -854,6 +987,19 @@ export class RaceSimulation {
     }
   }
 
+  private clampSafePosition(x: number, bodyHeight: number): number {
+    const gY = sampleHeightAt(this.track.samples, this.track.sampleStep, x);
+    let safeY = gY - bodyHeight * 0.5 - 4;
+    for (const op of this.track.overpasses) {
+      if (x >= op.startX - 16 && x <= op.endX + 16) {
+        const minUnderBeamY = op.bottomY + bodyHeight * 0.5 + 3;
+        safeY = Math.max(safeY, minUnderBeamY);
+        safeY = Math.min(safeY, gY - bodyHeight * 0.5 - 2);
+      }
+    }
+    return safeY;
+  }
+
   private onPigVsPig(pigA: PigSimState, pigB: PigSimState): void {
     const rvx = pigA.body.velocity.x - pigB.body.velocity.x;
     const rvy = pigA.body.velocity.y - pigB.body.velocity.y;
@@ -866,6 +1012,74 @@ export class RaceSimulation {
     const front = dir === 1 ? pigB : pigA;
 
     rear.stats.bumpsCaused += 1;
+
+    // Heavy bump interrupts Blink crouch windup!
+    if (relSpeed > 1.35) {
+      if (front.blinkWindup > 0) {
+        front.blinkWindup = 0;
+        front.actionCooldown = Math.max(front.actionCooldown, 1.0);
+      }
+      if (rear.blinkWindup > 0) {
+        rear.blinkWindup = 0;
+        rear.actionCooldown = Math.max(rear.actionCooldown, 1.0);
+      }
+    }
+
+    // SWAP 1ST-PLACE WOODEN LOG SUBSTITUTION:
+    // If the leading pig has Swap ready and gets bumped from behind, hop ~35u forward & leave a physical wooden log!
+    const frontProg = this.getPigProgress(front);
+    if (
+      front.loadout.itemId === 'swap' &&
+      front.itemCooldown <= 0 &&
+      !front.finished &&
+      frontProg >= 0.18 &&
+      frontProg <= 0.92 &&
+      this.isLeadingPig(front)
+    ) {
+      const it = tuneNorm(front.loadout.itemTune);
+      const oldX = front.body.position.x;
+      const oldY = front.body.position.y;
+      const newX = Math.min(this.track.finishX - 24, oldX + 35);
+      const newY = this.clampSafePosition(newX, front.bodyHeight);
+
+      Matter.Body.setPosition(front.body, { x: newX, y: newY });
+      Matter.Body.setVelocity(front.body, {
+        x: Math.max(2.9, Math.min(4.4, front.body.velocity.x + 0.65)),
+        y: -0.9,
+      });
+      Matter.Body.setAngularVelocity(front.body, 0);
+
+      // Spawn physical wooden decoy log at old position to block the attacker!
+      const logBody = Matter.Bodies.rectangle(oldX, oldY, 20, 12, {
+        chamfer: { radius: 2 },
+        density: 0.0018,
+        friction: 0.28,
+        restitution: 0.2,
+        label: `decoy_log:${this.nextPhenomenonId}`,
+        collisionFilter: {
+          category: CAT_HAY,
+          mask: CAT_TERRAIN | CAT_PIG | CAT_HAY | CAT_OVERPASS | CAT_BOMB,
+        },
+      });
+      Matter.Composite.add(this.physics.engine.world, logBody);
+      this.decoyLogs.push({
+        id: this.nextPhenomenonId++,
+        body: logBody,
+        width: 20,
+        height: 12,
+        life: 6.5,
+      });
+
+      this.swapFlashes.push(
+        { id: this.nextPhenomenonId++, x: oldX, y: oldY, age: 0, maxLife: 0.18 },
+        { id: this.nextPhenomenonId++, x: newX, y: newY, age: 0, maxLife: 0.18 },
+      );
+
+      front.itemCooldown = 11.5 + it * 2.5;
+      this.counterStats.swapLogs += 1;
+      this.events.push({ kind: 'swap_log', x: oldX, y: oldY, pigIndex: front.index });
+      return;
+    }
 
     // Bumper ram pops rival Balloon immediately!
     if (rear.loadout.itemId === 'bumper') {
@@ -938,14 +1152,6 @@ export class RaceSimulation {
       y: Math.max(-5.6, front.body.velocity.y - popY),
     });
 
-    // Pogo is slightly chaotic on pig-to-pig collisions and breaks its combo chain on hard shoves
-    if (front.loadout.moveId === 'pogo') {
-      Matter.Body.setAngularVelocity(front.body, front.body.angularVelocity + 0.14);
-      if (relSpeed > 1.75) {
-        front.pogoCombo = 0;
-      }
-    }
-
     const rearPop =
       rear.loadout.moveId === 'roll' || rear.loadout.itemId === 'bumper'
         ? 0.14
@@ -977,6 +1183,7 @@ export class RaceSimulation {
     const chaosScale = this.chaosMode === 'wild' ? 1.28 : 1.0;
     const isRoll = pig.loadout.moveId === 'roll';
     const isWheel = pig.loadout.moveId === 'wheel';
+    const isKartNoTurbo = pig.loadout.moveId === 'kart' && pig.kartTurboTimer <= 0;
     const isBumper = pig.loadout.itemId === 'bumper';
     const rollBumperSynergy = isRoll && isBumper;
     const isHeavy = isRoll || isBumper;
@@ -1001,7 +1208,7 @@ export class RaceSimulation {
 
     // SYNERGY: Roll + Bumper smashes straight through hay with ZERO velocity loss!
     // WHEEL: High wheel inertia rolls cleanly over/through glancing hay bales instead of dead-stopping.
-    // BALLOON: Loose hay NEVER pops Balloon!
+    // KART: Loses noticeable momentum if ramming thick hay stacks without turbo!
     if (rollBumperSynergy) {
       Matter.Body.setVelocity(pig.body, {
         x: Math.max(pig.body.velocity.x, 3.3),
@@ -1012,7 +1219,12 @@ export class RaceSimulation {
         x: Math.max(2.45, pig.body.velocity.x * 0.96),
         y: Math.min(pig.body.velocity.y, -0.55),
       });
-    } else if (!isHeavy && pig.loadout.moveId !== 'spring' && pig.loadout.moveId !== 'pogo') {
+    } else if (isKartNoTurbo && !isBumper) {
+      Matter.Body.setVelocity(pig.body, {
+        x: Math.max(1.2, pig.body.velocity.x * 0.74),
+        y: pig.body.velocity.y,
+      });
+    } else if (!isHeavy && pig.loadout.moveId !== 'spring') {
       Matter.Body.setVelocity(pig.body, {
         x: Math.max(1.55, pig.body.velocity.x * 0.94),
         y: pig.body.velocity.y,
@@ -1107,12 +1319,52 @@ export class RaceSimulation {
 
     this.magnetLinks.length = 0;
 
-    // Decay active oil puddles, flame thermals, & horn shockwaves
-    for (let i = this.oilPuddles.length - 1; i >= 0; i--) {
-      const p = this.oilPuddles[i]!;
-      p.age += dtSec;
-      p.life -= dtSec;
-      if (p.life <= 0) this.oilPuddles.splice(i, 1);
+    // Update Lasso anti-glitch pairwise pass-through timers (stay active while bounding boxes still overlap!)
+    for (const [key, entry] of this.passThroughPairs.entries()) {
+      entry.timer -= dtSec;
+      const pa = entry.pigA.body.position;
+      const pb = entry.pigB.body.position;
+      const stillOverlapping = Math.abs(pa.x - pb.x) < 30 && Math.abs(pa.y - pb.y) < 22;
+      if (entry.timer <= 0 && !stillOverlapping) {
+        this.passThroughPairs.delete(key);
+      }
+    }
+
+    // Decay active slime patches, rolling bombs, explosions, blink trails, lasso ropes, swap flashes, decoy logs, thermals, shockwaves
+    for (let i = this.slimePatches.length - 1; i >= 0; i--) {
+      const s = this.slimePatches[i]!;
+      s.age += dtSec;
+      s.life -= dtSec;
+      if (s.life <= 0) this.slimePatches.splice(i, 1);
+    }
+    this.updateRollingBombs(dtSec);
+    for (let i = this.bombExplosions.length - 1; i >= 0; i--) {
+      const ex = this.bombExplosions[i]!;
+      ex.age += dtSec;
+      if (ex.age >= ex.maxLife) this.bombExplosions.splice(i, 1);
+    }
+    for (let i = this.blinkTrails.length - 1; i >= 0; i--) {
+      const bt = this.blinkTrails[i]!;
+      bt.age += dtSec;
+      if (bt.age >= bt.maxLife) this.blinkTrails.splice(i, 1);
+    }
+    for (let i = this.lassoLinks.length - 1; i >= 0; i--) {
+      const ll = this.lassoLinks[i]!;
+      ll.age += dtSec;
+      if (ll.age >= ll.maxLife) this.lassoLinks.splice(i, 1);
+    }
+    for (let i = this.swapFlashes.length - 1; i >= 0; i--) {
+      const sf = this.swapFlashes[i]!;
+      sf.age += dtSec;
+      if (sf.age >= sf.maxLife) this.swapFlashes.splice(i, 1);
+    }
+    for (let i = this.decoyLogs.length - 1; i >= 0; i--) {
+      const log = this.decoyLogs[i]!;
+      log.life -= dtSec;
+      if (log.life <= 0) {
+        Matter.Composite.remove(this.physics.engine.world, log.body);
+        this.decoyLogs.splice(i, 1);
+      }
     }
     for (let i = this.thermalColumns.length - 1; i >= 0; i--) {
       const c = this.thermalColumns[i]!;
@@ -1120,6 +1372,9 @@ export class RaceSimulation {
       const surf = sampleSurfaceAt(this.track, c.x).surface;
       // Creek water rapidly extinguishes flame thermals!
       c.life -= surf === 'stream' ? dtSec * 4.5 : dtSec;
+      // Synergy: active Flame thermals dry nearby Slime patches & speed up Bomb fuses!
+      this.dryNearbySlime(c.x, c.width * 0.75, dtSec * 4.5);
+      this.accelerateNearbyBombs(c.x, c.width * 0.8, dtSec * 2.2);
       if (c.life <= 0) this.thermalColumns.splice(i, 1);
     }
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
@@ -1134,6 +1389,142 @@ export class RaceSimulation {
 
     this.checkPhotoFinish();
     this.checkFinishAndWrap();
+  }
+
+  private isLeadingPig(pig: PigSimState): boolean {
+    const px = pig.body.position.x;
+    for (const other of this.pigs) {
+      if (other.index === pig.index || other.finished) continue;
+      if (other.body.position.x > px + 2) return false;
+    }
+    return true;
+  }
+
+  private dryNearbySlime(cx: number, range: number, amount: number): void {
+    for (const s of this.slimePatches) {
+      if (Math.abs(s.x - cx) <= range) {
+        s.life -= amount;
+      }
+    }
+  }
+
+  private accelerateNearbyBombs(cx: number, range: number, amount: number): void {
+    for (const b of this.bombs) {
+      if (Math.abs(b.body.position.x - cx) <= range) {
+        b.fuseRemaining -= amount;
+      }
+    }
+  }
+
+  private updateRollingBombs(dtSec: number): void {
+    for (let i = this.bombs.length - 1; i >= 0; i--) {
+      const bomb = this.bombs[i]!;
+      bomb.age += dtSec;
+      bomb.fuseRemaining -= dtSec;
+      const bx = bomb.body.position.x;
+      const by = bomb.body.position.y;
+
+      const sample = sampleSurfaceAt(this.track, bx);
+      const groundY = sampleHeightAt(this.track.samples, this.track.sampleStep, bx);
+      const nearGround = groundY - by <= 18;
+
+      // Counter: Rolling into STREAM quenches the fuse cleanly (wet steam puff, no blast)!
+      if (sample.surface === 'stream' && nearGround) {
+        Matter.Composite.remove(this.physics.engine.world, bomb.body);
+        this.bombs.splice(i, 1);
+        this.counterStats.bombQuenches += 1;
+        this.events.push({ kind: 'bomb_quench', x: bx, y: by - 4 });
+        continue;
+      }
+
+      // Check direct impact with a rival pig after short arming grace (0.32s)
+      let impactTriggered = false;
+      if (bomb.age > 0.32) {
+        for (const pig of this.pigs) {
+          if (pig.finished || (pig.slotIndex === bomb.ownerSlot && bomb.age < 0.7)) continue;
+          const dist = Math.hypot(pig.body.position.x - bx, pig.body.position.y - by);
+          if (dist < 17) {
+            impactTriggered = true;
+            break;
+          }
+        }
+      }
+
+      if (bomb.fuseRemaining <= 0 || impactTriggered) {
+        this.detonateBomb(bomb);
+        Matter.Composite.remove(this.physics.engine.world, bomb.body);
+        this.bombs.splice(i, 1);
+      }
+    }
+  }
+
+  private detonateBomb(bomb: RollingBomb): void {
+    const bx = bomb.body.position.x;
+    const by = bomb.body.position.y;
+    const chaosScale = this.chaosMode === 'wild' ? 1.25 : 1.0;
+
+    this.bombExplosions.push({
+      id: this.nextPhenomenonId++,
+      x: bx,
+      y: by,
+      age: 0,
+      maxLife: 0.34,
+    });
+    this.counterStats.bombBlasts += 1;
+    this.events.push({ kind: 'bomb_blast', x: bx, y: by, intensity: 1.0 });
+
+    // Scatter nearby HAY bales cleanly!
+    for (const hay of this.hayBales) {
+      const dx = hay.body.position.x - bx;
+      const dy = hay.body.position.y - by;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 90 && dist > 0.1) {
+        const falloff = 1 - dist / 90;
+        Matter.Body.setVelocity(hay.body, {
+          x: Math.max(-7, Math.min(9, hay.body.velocity.x + (dx / dist) * 5.2 * falloff * chaosScale)),
+          y: Math.max(-6.8, hay.body.velocity.y - 4.2 * falloff * chaosScale),
+        });
+        Matter.Body.setAngularVelocity(hay.body, (dx >= 0 ? 1 : -1) * 0.32 * falloff);
+      }
+    }
+
+    // Apply radial knockback to nearby pigs (with Coil / Glider forward-edge shockwave ride!)
+    for (const pig of this.pigs) {
+      if (pig.finished) continue;
+      if (pig.slotIndex === bomb.ownerSlot && bomb.age < 0.55) continue;
+      const dx = pig.body.position.x - bx;
+      const dy = pig.body.position.y - by;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 82) continue;
+
+      const falloff = Math.max(0.32, 1 - dist / 82);
+      pig.blinkWindup = 0;
+
+      // Synergy/Counter: Coil or Glider caught on the forward edge rides the shockwave forward!
+      if (dx > 4 && (pig.loadout.itemId === 'coil' || pig.loadout.itemId === 'glider')) {
+        if (pig.loadout.itemId === 'coil' && pig.coilCooldown <= 0) {
+          this.triggerCoilSlingshot(pig, 1.05 * falloff);
+        } else {
+          pig.gliderOpen = true;
+          Matter.Body.setVelocity(pig.body, {
+            x: Math.min(6.4, pig.body.velocity.x + 2.1 * falloff),
+            y: Math.max(-5.2, pig.body.velocity.y - 2.6 * falloff),
+          });
+        }
+        continue;
+      }
+
+      const pushSign = dx >= 0 ? 1 : -1;
+      const guard = pig.loadout.itemId === 'bumper' ? 0.65 : 1.0;
+      const vxDelta = (pushSign * 1.95 - (pushSign < 0 ? 0.65 : 0)) * falloff * guard * chaosScale;
+      const vyDelta = -2.85 * falloff * guard * chaosScale;
+      Matter.Body.setVelocity(pig.body, {
+        x: Math.max(-1.6, Math.min(6.5, pig.body.velocity.x + vxDelta)),
+        y: Math.max(-5.8, Math.min(pig.body.velocity.y, vyDelta)),
+      });
+      Matter.Body.setAngularVelocity(pig.body, pig.body.angularVelocity + pushSign * 0.16 * falloff);
+      this.popPigBalloon(pig);
+    }
   }
 
   private checkPhotoFinish(): void {
@@ -1206,21 +1597,6 @@ export class RaceSimulation {
     }
   }
 
-  private igniteNearbyOilPuddles(cx: number, range: number): void {
-    for (const puddle of this.oilPuddles) {
-      if (!puddle.burning && Math.abs(puddle.x - cx) <= range) {
-        puddle.burning = true;
-        puddle.life = Math.max(puddle.life, 6.5);
-        this.counterStats.oilIgnites += 1;
-        this.events.push({
-          kind: 'oil_ignite',
-          x: puddle.x,
-          y: puddle.y - 4,
-        });
-      }
-    }
-  }
-
   private updatePigPhysics(pig: PigSimState, dtSec: number): void {
     const body = pig.body;
     const { moveId, moveTune, itemId, itemTune } = pig.loadout;
@@ -1241,7 +1617,9 @@ export class RaceSimulation {
     pig.coilSnap = Math.max(0, pig.coilSnap - dtSec * 3.8);
     pig.coilCooldown = Math.max(0, pig.coilCooldown - dtSec);
     pig.skisSurgeTimer = Math.max(0, pig.skisSurgeTimer - dtSec);
-    pig.oilSlipCooldown = Math.max(0, pig.oilSlipCooldown - dtSec);
+    pig.slimeSlowTimer = Math.max(0, pig.slimeSlowTimer - dtSec);
+    if (pig.slimeSlowTimer <= 0) pig.slimeSlowFactor = 1;
+    pig.slimeDripTimer = Math.max(0, pig.slimeDripTimer - dtSec);
     pig.flameHitCooldown = Math.max(0, pig.flameHitCooldown - dtSec);
     pig.mudEmitTimer = Math.max(0, pig.mudEmitTimer - dtSec);
     pig.fanEmitTimer = Math.max(0, pig.fanEmitTimer - dtSec);
@@ -1249,14 +1627,28 @@ export class RaceSimulation {
     pig.anchorDigTimer = Math.max(0, pig.anchorDigTimer - dtSec);
     pig.rocketWetTimer = Math.max(0, pig.rocketWetTimer - dtSec);
     pig.rocketSputterTimer = Math.max(0, pig.rocketSputterTimer - dtSec);
+    pig.kartTurboTimer = Math.max(0, pig.kartTurboTimer - dtSec);
+    pig.kartSparkTimer = Math.max(0, pig.kartSparkTimer - dtSec);
     pig.overpassBonkCooldown = Math.max(0, pig.overpassBonkCooldown - dtSec);
     pig.jumpSuppressTimer = Math.max(0, pig.jumpSuppressTimer - dtSec);
     pig.gliderOpen = false;
     pig.anchorDropped = false;
 
-    // Physical weakness: crossing a shallow STREAM wets/sputters a Rocket fuse for ~0.68s!
-    if (moveId === 'rocket' && pig.surface === 'stream' && (pig.grounded || distToGround < 14)) {
-      pig.rocketWetTimer = Math.max(pig.rocketWetTimer, 0.68);
+    // REAL ENVIRONMENTAL COUNTER: Entering STREAM thoroughly drenches Rocket fuse —
+    // immediately cancels active rocket thrust & locks out ignition for 1.4s!
+    if (moveId === 'rocket' && pig.surface === 'stream' && (pig.grounded || distToGround < 16)) {
+      const wasActiveOrDry = pig.burstRemaining > 0 || pig.rocketWetTimer <= 0.1;
+      pig.burstRemaining = 0;
+      pig.rocketWetTimer = Math.max(pig.rocketWetTimer, 1.4);
+      if (wasActiveOrDry && pig.rocketSputterTimer <= 0) {
+        pig.rocketSputterTimer = 0.22;
+        this.events.push({
+          kind: 'rocket_sputter',
+          x: x - 10,
+          y: y - 4,
+          pigIndex: pig.index,
+        });
+      }
     }
 
     // Track real airtime & mud time for Podium badges
@@ -1276,6 +1668,7 @@ export class RaceSimulation {
       this.finishCounter += 1;
       pig.placement = this.finishCounter;
       pig.burrowing = false;
+      pig.blinkWindup = 0;
       body.collisionFilter.mask = CAT_TERRAIN | CAT_HAY | CAT_OVERPASS;
 
       if (this.firstFinishSec === null) {
@@ -1316,55 +1709,200 @@ export class RaceSimulation {
     const progress = this.getPigProgress(pig);
 
     // ------------------------------------------------------------------
-    // 1) Item Active Emitters & Passives (All 12 Physical Items!)
+    // 1) Item Active Emitters & Passives (All 15 Physical Items!)
     // ------------------------------------------------------------------
-    if (itemId === 'oil') {
+    if (itemId === 'slime') {
+      // SLIME: Sticky green goo traps behind pig. STICK (-1) = heavier slow, GLOB (+1) = more frequent drops.
       pig.itemCooldown -= dtSec;
       if (pig.itemCooldown <= 0 && pig.grounded && x > this.track.gateX + 45) {
-        const phaseBias =
-          it < 0
-            ? progress < 0.55
-              ? 0.65
-              : 1.45
-            : it > 0
-              ? progress > 0.42
-                ? 0.65
-                : 1.45
-              : 1.0;
-        pig.itemCooldown = this.rng.range(2.05, 2.75) * phaseBias;
+        const baseCd = 2.25 - it * 0.62; // 2.87s (STICK) .. 1.63s (GLOB)
+        pig.itemCooldown = this.rng.range(baseCd * 0.9, baseCd * 1.1);
         const dropX = x - 14;
         const dropSample = sampleSurfaceAt(this.track, dropX);
         const dropY = sampleHeightAt(this.track.samples, this.track.sampleStep, dropX);
 
-        // Pressurized squirt bottle delivers a small physical nozzle recoil nudge forward!
+        // Small nozzle squirt forward nudge
         Matter.Body.setVelocity(body, {
-          x: Math.min(5.1, body.velocity.x + 0.55),
+          x: Math.min(4.8, body.velocity.x + 0.32),
           y: body.velocity.y,
         });
 
-        if (this.oilPuddles.length < 32 && dropSample.surface !== 'stream') {
-          const autoIgnite = moveId === 'rocket' && pig.burstRemaining > 0;
-          this.oilPuddles.push({
+        if (this.slimePatches.length < 34 && dropSample.surface !== 'stream') {
+          this.slimePatches.push({
             id: this.nextPhenomenonId++,
             x: dropX,
             y: dropY,
             slopeRad: dropSample.slopeRad,
-            radius: 31,
+            radius: 30,
             ownerSlot: pig.slotIndex,
-            burning: autoIgnite,
+            slowFactor: 0.64 + it * 0.09, // 0.55 (STICK) .. 0.73 (GLOB)
             age: 0,
-            life: 16,
-            maxLife: 16,
+            life: 14.5,
+            maxLife: 14.5,
           });
-          this.counterStats.oilDrops += 1;
-          if (autoIgnite) {
-            this.counterStats.oilIgnites += 1;
-            this.events.push({ kind: 'oil_ignite', x: dropX, y: dropY - 4, pigIndex: pig.index });
-          } else {
-            this.events.push({ kind: 'oil_drop', x: dropX, y: dropY - 2, pigIndex: pig.index });
+          this.counterStats.slimeDrops += 1;
+        }
+        this.events.push({ kind: 'slime_drop', x: dropX, y: dropY - 2, pigIndex: pig.index });
+      }
+    } else if (itemId === 'bomb') {
+      // BOMB: Rolling fuse bomb behind pig. SHORT (-1) = short close fuse, ROLL (+1) = longer rolling downhill fuse.
+      pig.itemCooldown -= dtSec;
+      if (pig.itemCooldown <= 0 && x > this.track.gateX + 55) {
+        pig.itemCooldown = this.rng.range(3.15, 3.85);
+        if (this.bombs.length < 14) {
+          const bx = x - 16;
+          const by = y - 3;
+          const fuse = 1.65 + it * 0.65; // 1.0s (SHORT) .. 2.3s (ROLL)
+          const bombBody = Matter.Bodies.circle(bx, by, 6.5, {
+            density: 0.0022,
+            friction: 0.05,
+            frictionAir: 0.006,
+            restitution: 0.42,
+            label: `bomb:${this.nextPhenomenonId}`,
+            collisionFilter: {
+              category: CAT_BOMB,
+              mask: CAT_TERRAIN | CAT_HAY | CAT_OVERPASS,
+            },
+          });
+          Matter.Body.setVelocity(bombBody, {
+            x: Math.max(-1.2, body.velocity.x * 0.35 - 0.55),
+            y: -1.6,
+          });
+          Matter.Composite.add(this.physics.engine.world, bombBody);
+          this.bombs.push({
+            id: this.nextPhenomenonId++,
+            body: bombBody,
+            ownerSlot: pig.slotIndex,
+            fuseRemaining: fuse,
+            maxFuse: fuse,
+            age: 0,
+          });
+          this.counterStats.bombDrops += 1;
+          this.events.push({ kind: 'bomb_drop', x: bx, y: by, pigIndex: pig.index });
+        }
+      }
+    } else if (itemId === 'lasso') {
+      // LASSO: Casts visible pixel rope onto rival ahead, yanks hard with ZERO-GLITCH pairwise pass-through!
+      pig.itemCooldown -= dtSec;
+      if (pig.itemCooldown <= 0 && x > this.track.gateX + 50) {
+        const maxRange = 175 + it * 45; // 130 (YANK) .. 220 (REACH)
+        let target: PigSimState | null = null;
+        let bestDx = maxRange;
+        for (const other of this.pigs) {
+          if (other.index === pig.index || other.finished) continue;
+          const dx = other.body.position.x - x;
+          const dy = Math.abs(other.body.position.y - y);
+          if (dx >= 45 && dx <= bestDx && dy < 76) {
+            bestDx = dx;
+            target = other;
           }
+        }
+
+        if (target) {
+          pig.itemCooldown = this.rng.range(2.65, 3.25);
+          // Add (Pig A, Target B) to pairwise collision-ignore set so they cleanly pass THROUGH each other!
+          const key = pairKey(body.id, target.body.id);
+          this.passThroughPairs.set(key, { pigA: pig, pigB: target, timer: 0.44 });
+
+          const anchorResist = target.loadout.itemId === 'anchor' ? 0.42 : 1.0;
+          const pullBoost = (2.05 - it * 0.35) * (0.55 + 0.45 * anchorResist);
+          const yankBack = (1.45 - it * 0.28) * anchorResist;
+
+          Matter.Body.setVelocity(body, {
+            x: Math.min(6.3, Math.max(body.velocity.x + pullBoost, 4.3)),
+            y: Math.min(body.velocity.y, -2.05),
+          });
+          Matter.Body.setVelocity(target.body, {
+            x: Math.max(0.45, target.body.velocity.x - yankBack),
+            y: Math.min(target.body.velocity.y, -0.85 * anchorResist),
+          });
+          target.blinkWindup = 0;
+
+          this.lassoLinks.push({
+            id: this.nextPhenomenonId++,
+            fromX: x + 8,
+            fromY: y - 3,
+            toX: target.body.position.x - 6,
+            toY: target.body.position.y - 2,
+            age: 0,
+            maxLife: 0.3,
+          });
+          this.counterStats.lassoYanks += 1;
+          this.events.push({ kind: 'lasso_yank', x: x + 10, y: y - 3, pigIndex: pig.index });
         } else {
-          this.events.push({ kind: 'oil_drop', x: dropX, y: dropY - 2, pigIndex: pig.index });
+          // No rival in range: light forward terrain/hay tug so leading Lasso stays responsive
+          pig.itemCooldown = this.rng.range(2.4, 2.9);
+          const hookX = x + 64;
+          const hookY = sampleHeightAt(this.track.samples, this.track.sampleStep, hookX) - 6;
+          Matter.Body.setVelocity(body, {
+            x: Math.min(4.9, body.velocity.x + 0.72),
+            y: Math.min(body.velocity.y, -0.5),
+          });
+          this.lassoLinks.push({
+            id: this.nextPhenomenonId++,
+            fromX: x + 8,
+            fromY: y - 3,
+            toX: hookX,
+            toY: hookY,
+            age: 0,
+            maxLife: 0.22,
+          });
+          this.events.push({ kind: 'lasso_yank', x: x + 10, y: y - 3, pigIndex: pig.index, intensity: 0.55 });
+        }
+      }
+    } else if (itemId === 'swap') {
+      // SWAP: Chasing (2nd-4th) swaps positions with nearest rival ahead; disabled <18% and >92% finish!
+      pig.itemCooldown -= dtSec;
+      if (pig.itemCooldown <= 0 && progress >= 0.18 && progress <= 0.92 && !this.isLeadingPig(pig)) {
+        const maxRange = 240 + it * 140; // 100 (NEAR) .. 380 (FAR)
+        let target: PigSimState | null = null;
+        let bestDx = maxRange;
+        for (const other of this.pigs) {
+          if (other.index === pig.index || other.finished) continue;
+          const otherProg = this.getPigProgress(other);
+          if (otherProg > 0.92) continue; // Never swap someone right at the finish line!
+          const dx = other.body.position.x - x;
+          if (dx >= 34 && dx <= bestDx) {
+            bestDx = dx;
+            target = other;
+          }
+        }
+
+        if (target) {
+          const oldAx = x;
+          const oldAy = y;
+          const oldBx = target.body.position.x;
+          const oldBy = target.body.position.y;
+
+          const newAy = this.clampSafePosition(oldBx, pig.bodyHeight);
+          const newBy = this.clampSafePosition(oldAx, target.bodyHeight);
+
+          Matter.Body.setPosition(body, { x: oldBx, y: newAy });
+          Matter.Body.setPosition(target.body, { x: oldAx, y: newBy });
+
+          // Keep moderate forward momentum & zero erratic spin
+          Matter.Body.setVelocity(body, {
+            x: Math.max(2.3, Math.min(3.8, body.velocity.x)),
+            y: -0.25,
+          });
+          Matter.Body.setVelocity(target.body, {
+            x: Math.max(1.9, Math.min(3.5, target.body.velocity.x)),
+            y: -0.25,
+          });
+          Matter.Body.setAngularVelocity(body, 0);
+          Matter.Body.setAngularVelocity(target.body, 0);
+          pig.blinkWindup = 0;
+          target.blinkWindup = 0;
+
+          // Pure-white imploding pixel circle/ring flash at BOTH swap points (0.18s)
+          this.swapFlashes.push(
+            { id: this.nextPhenomenonId++, x: oldAx, y: oldAy, age: 0, maxLife: 0.18 },
+            { id: this.nextPhenomenonId++, x: oldBx, y: oldBy, age: 0, maxLife: 0.18 },
+          );
+
+          pig.itemCooldown = 11.5 + it * 2.5; // 9.0s (NEAR) .. 14.0s (FAR) => 1-2 per heat max!
+          this.counterStats.swapTriggers += 1;
+          this.events.push({ kind: 'swap_implode', x: oldBx, y: newAy, pigIndex: pig.index });
         }
       }
     } else if (itemId === 'flame') {
@@ -1389,8 +1927,9 @@ export class RaceSimulation {
           });
           this.counterStats.flameVents += 1;
           this.events.push({ kind: 'flame_vent', x: colX, y: colBaseY - 8, pigIndex: pig.index });
-          // SYNERGY: Flame vents ignite nearby Oil puddles!
-          this.igniteNearbyOilPuddles(colX, 46);
+          // SYNERGY: Flame vents rapidly dry nearby Slime patches & ignite Bomb fuses faster!
+          this.dryNearbySlime(colX, 52, 6.0);
+          this.accelerateNearbyBombs(colX, 56, 0.75);
         }
       }
     } else if (itemId === 'magnet') {
@@ -1570,39 +2109,27 @@ export class RaceSimulation {
     }
 
     // ------------------------------------------------------------------
-    // 2) World Phenomenon Interactions (Oil, Burning Oil, Flame Thermals, Wind)
+    // 2) World Phenomenon Interactions (Slime, Slick Slope, Flame Thermals, Wind)
     // ------------------------------------------------------------------
-    let hitPuddle: OilPuddle | null = null;
-    for (const puddle of this.oilPuddles) {
-      if (puddle.ownerSlot === pig.slotIndex && puddle.age < 0.45) continue;
-      if (pig.grounded && Math.abs(x - puddle.x) <= puddle.radius) {
-        hitPuddle = puddle;
-        break;
+    // Slime patch sticky goo check (bypassed by Blink/Glider/Flap/Spring while airborne, or Burrow)
+    if (pig.grounded && !pig.burrowing) {
+      for (const patch of this.slimePatches) {
+        if (patch.ownerSlot === pig.slotIndex && patch.age < 0.55) continue;
+        if (Math.abs(x - patch.x) <= patch.radius) {
+          const wasClean = pig.slimeSlowTimer <= 0.1;
+          pig.slimeSlowTimer = Math.max(pig.slimeSlowTimer, 1.4);
+          pig.slimeSlowFactor = Math.min(pig.slimeSlowFactor, patch.slowFactor);
+          if (wasClean) {
+            this.counterStats.slimeHits += 1;
+            this.events.push({ kind: 'slime_hit', x, y: groundY - 2, pigIndex: pig.index });
+          }
+          break;
+        }
       }
     }
 
-    const onDroppedOil = hitPuddle !== null;
-    const onAnyOil = (pig.grounded && pig.surface === 'oil') || onDroppedOil;
-
-    if (hitPuddle?.burning && pig.oilSlipCooldown <= 0) {
-      // SYNERGY: Burning Oil boosts Flame/Chili pigs and panic-launches normal pigs!
-      pig.oilSlipCooldown = 0.68;
-      if (itemId === 'flame' || itemId === 'chili') {
-        Matter.Body.setVelocity(body, {
-          x: Math.min(6.4, body.velocity.x + 1.25),
-          y: body.velocity.y,
-        });
-      } else {
-        pig.pogoCombo = 0;
-        Matter.Body.setVelocity(body, {
-          x: Math.max(0.7, body.velocity.x * 0.72),
-          y: -3.5,
-        });
-        Matter.Body.setAngularVelocity(body, body.angularVelocity + 0.16);
-        this.popPigBalloon(pig);
-        this.events.push({ kind: 'flame_jostle', x, y: groundY - 4, pigIndex: pig.index });
-      }
-    } else if (onAnyOil) {
+    // Track slick downhill surface ('oil') still rewards Skis & Kart!
+    if (pig.grounded && pig.surface === 'oil') {
       if (itemId === 'skis') {
         const surgeStrength = (0.00142 - it * 0.00038) * body.mass;
         if (body.velocity.x < 5.6 - it * 0.45) {
@@ -1613,23 +2140,9 @@ export class RaceSimulation {
         }
         if (pig.skisSurgeTimer <= 0) {
           pig.skisSurgeTimer = 0.35;
-          this.counterStats.skisOnOil += 1;
+          this.counterStats.skisOnSlick += 1;
           this.events.push({ kind: 'skis_surge', x, y: groundY - 2, pigIndex: pig.index });
         }
-      } else if (onDroppedOil && pig.oilSlipCooldown <= 0) {
-        // Clearly disruptive Oil slip on rivals!
-        pig.oilSlipCooldown = 0.72;
-        pig.pogoCombo = 0;
-        this.counterStats.oilSlips += 1;
-        Matter.Body.setVelocity(body, {
-          x: Math.max(0.5, body.velocity.x * 0.58),
-          y: Math.min(body.velocity.y, -1.1),
-        });
-        Matter.Body.setAngularVelocity(
-          body,
-          body.angularVelocity + (this.rng.next() < 0.5 ? 0.22 : -0.22),
-        );
-        this.events.push({ kind: 'oil_slip', x, y: groundY - 2, pigIndex: pig.index });
       }
     }
 
@@ -1663,7 +2176,7 @@ export class RaceSimulation {
         }
       } else if (pig.flameHitCooldown <= 0) {
         pig.flameHitCooldown = 0.7;
-        pig.pogoCombo = 0;
+        pig.blinkWindup = 0;
         this.counterStats.flameJostles += 1;
         this.popPigBalloon(pig);
         Matter.Body.setVelocity(body, {
@@ -1692,27 +2205,30 @@ export class RaceSimulation {
       }
     }
 
-    // WIND ZONE: Upper-air headwind gust visibly stalls airborne flyers, open Gliders, & Balloons
+    // WIND ZONE: Upper-air headwind gust visibly stalls airborne flyers, open Gliders, Balloons, AND firing/airborne Rockets!
     for (const wz of this.track.windZones) {
       if (x >= wz.startX && x <= wz.endX) {
         if (pig.windHowlTimer <= 0) {
           pig.windHowlTimer = 0.95;
           this.events.push({ kind: 'wind_gust', x, y: y - 16, pigIndex: pig.index, intensity: wz.strength });
         }
-        const exposedToWind = (!pig.grounded && distToGround > 13) || pig.gliderOpen || pig.balloonActive;
+        const rocketExposed = moveId === 'rocket' && (pig.burstRemaining > 0 || !pig.grounded);
+        const exposedToWind =
+          (!pig.grounded && distToGround > 13) || pig.gliderOpen || pig.balloonActive || rocketExposed;
         if (exposedToWind && !pig.burrowing) {
           let drag = 0.00038 * wz.strength;
           if (pig.gliderOpen) drag += 0.00072 * wz.strength;
           if (pig.balloonActive) drag += 0.00048 * wz.strength;
+          if (rocketExposed) drag += 0.00062 * wz.strength;
           if (body.velocity.x > (pig.gliderOpen ? 0.1 : 0.65)) {
             Matter.Body.applyForce(body, body.position, {
               x: -drag * body.mass,
               y: (pig.gliderOpen ? 0.00048 : 0.00018) * body.mass,
             });
           }
-          if (body.velocity.x > 1.55 && (pig.gliderOpen || pig.balloonActive)) {
+          if (body.velocity.x > 1.55 && (pig.gliderOpen || pig.balloonActive || rocketExposed)) {
             Matter.Body.setVelocity(body, {
-              x: body.velocity.x * (pig.gliderOpen ? 0.974 : 0.985),
+              x: body.velocity.x * (pig.gliderOpen ? 0.974 : rocketExposed ? 0.982 : 0.985),
               y: body.velocity.y,
             });
           }
@@ -1726,7 +2242,7 @@ export class RaceSimulation {
     }
 
     // ------------------------------------------------------------------
-    // 3) Ground Surface Damping (Mud, Stream, Oil, Ramp, Cobble)
+    // 3) Ground Surface Damping (Mud, Stream, Slick, Ramp, Cobble, Slime)
     // ------------------------------------------------------------------
     const mudResBase =
       moveId === 'trot'
@@ -1739,9 +2255,13 @@ export class RaceSimulation {
               ? 0.58
               : moveId === 'wheel'
                 ? 0.42 - mt * 0.24
-                : moveId === 'spring' || moveId === 'pogo'
-                  ? 0.48
-                  : 0.42;
+                : moveId === 'kart'
+                  ? 0.22 + mt * 0.22
+                  : moveId === 'rocket'
+                    ? 0.26
+                    : moveId === 'spring' || moveId === 'blink'
+                      ? 0.48
+                      : 0.42;
 
     if (pig.grounded) {
       let surfaceDamp = 0.013;
@@ -1762,7 +2282,7 @@ export class RaceSimulation {
         } else {
           surfaceDamp = 0.025;
         }
-      } else if (pig.surface === 'oil' || onDroppedOil) {
+      } else if (pig.surface === 'oil') {
         surfaceDamp = itemId === 'skis' ? 0.0008 : 0.0015;
       } else if (pig.surface === 'wood_ramp') {
         surfaceDamp = 0.004;
@@ -1772,6 +2292,17 @@ export class RaceSimulation {
       if (moveId === 'roll' && pig.surface !== 'stream') {
         surfaceDamp *= 0.65;
       }
+
+      // Temporary sticky green Slime slow drag (~1.4s; extra sticky for Kart!)
+      if (pig.slimeSlowTimer > 0) {
+        const kartPenalty = moveId === 'kart' ? 1.35 : 1.0;
+        surfaceDamp += (1 - pig.slimeSlowFactor) * 0.088 * kartPenalty;
+        if (pig.slimeDripTimer <= 0 && body.velocity.x > 0.5) {
+          pig.slimeDripTimer = 0.24;
+          this.events.push({ kind: 'slime_drip', x: x - 4, y: groundY - 2, pigIndex: pig.index });
+        }
+      }
+
       Matter.Body.setVelocity(body, {
         x: body.velocity.x * (1 - surfaceDamp),
         y: body.velocity.y,
@@ -1801,7 +2332,9 @@ export class RaceSimulation {
 
     if (pig.grounded && pig.surface === 'oil' && isDownhill) {
       const oilPush =
-        Math.sin(pig.slopeRad) * body.mass * (itemId === 'skis' ? 0.00145 : 0.0011);
+        Math.sin(pig.slopeRad) *
+        body.mass *
+        (itemId === 'skis' ? 0.00145 : moveId === 'kart' ? 0.00135 : 0.0011);
       Matter.Body.applyForce(body, body.position, {
         x: tangentX * oilPush,
         y: tangentY * oilPush,
@@ -1814,7 +2347,7 @@ export class RaceSimulation {
         : 1.0;
 
     // ------------------------------------------------------------------
-    // 4) 8 Tunable Moves Propulsion
+    // 4) 9 Tunable Moves Propulsion
     // ------------------------------------------------------------------
     switch (moveId) {
       case 'trot':
@@ -1835,11 +2368,14 @@ export class RaceSimulation {
       case 'wheel':
         this.stepWheel(pig, tangentX, tangentY, isUphill, isDownhill, mt, skisUphillMod);
         break;
-      case 'pogo':
-        this.stepPogo(pig, dtSec, tangentX, tangentY, isUphill, mt, skisUphillMod);
-        break;
       case 'flap':
         this.stepFlap(pig, dtSec, distToGround, tangentX, tangentY, isUphill, mt, skisUphillMod);
+        break;
+      case 'blink':
+        this.stepBlink(pig, dtSec, tangentX, tangentY, isUphill, mt, skisUphillMod);
+        break;
+      case 'kart':
+        this.stepKart(pig, dtSec, tangentX, tangentY, isUphill, isDownhill, mt, skisUphillMod);
         break;
     }
 
@@ -1847,7 +2383,7 @@ export class RaceSimulation {
     // 5) Gentle Self-Righting & Anti-Stall Failsafe
     // ------------------------------------------------------------------
     if (moveId !== 'roll') {
-      let righting = moveId === 'spring' || moveId === 'pogo' ? 0.068 : 0.062;
+      let righting = moveId === 'spring' ? 0.068 : moveId === 'kart' ? 0.08 : 0.062;
       if (itemId === 'bumper' && it > 0) {
         righting += it * 0.018;
       }
@@ -1864,7 +2400,7 @@ export class RaceSimulation {
       pig.stallTimer += dtSec;
       if (pig.stallTimer >= 2.3) {
         pig.stallTimer = 0;
-        pig.pogoCombo = 0;
+        pig.blinkWindup = 0;
         pig.stallAnchorX = x;
         const nearOverpass = this.track.overpasses.some(
           (op) => x >= op.startX - 45 && x <= op.endX + 20,
@@ -1945,7 +2481,7 @@ export class RaceSimulation {
     }
   }
 
-  /** 2) Rocket — Tune BLAST (-1: big dramatic bursts) <-> BURN (+1: 3x faster brisk chugs) */
+  /** 2) Rocket — Tune BLAST (-1: big dramatic bursts) <-> BURN (+1: rapid chugs) with real environmental counters */
   private stepRocket(
     pig: PigSimState,
     dtSec: number,
@@ -1959,12 +2495,19 @@ export class RaceSimulation {
     const u = (mt + 1) * 0.5; // 0 = BLAST (notch 1), 1 = BURN (notch 5)
     const isWet = pig.rocketWetTimer > 0;
 
+    // Entering water already zeroes burstRemaining & locks out ignition for 1.4s!
+    if (isWet) {
+      pig.burstRemaining = 0;
+    }
+
     if (pig.grounded && pig.burstRemaining <= 0) {
-      const grip = pig.surface === 'oil' ? 0.3 : pig.surface === 'mud' ? 0.54 : 1.0;
-      const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * (0.0009 + u * 0.0002) * skisMod : 0;
-      const speedGap = Math.max(0, 2.54 + u * 0.12 - body.velocity.x);
+      const grip = pig.surface === 'oil' ? 0.3 : pig.surface === 'mud' ? 0.42 : 1.0;
+      const uphillComp = isUphill
+        ? Math.abs(Math.sin(pig.slopeRad)) * (0.00084 + u * 0.00018) * skisMod
+        : 0;
+      const speedGap = Math.max(0, 2.42 + u * 0.1 - body.velocity.x);
       if (speedGap > 0) {
-        const f = (0.00046 * (0.32 + speedGap * 0.45) * grip + uphillComp * grip) * body.mass;
+        const f = (0.00044 * (0.32 + speedGap * 0.45) * grip + uphillComp * grip) * body.mass;
         Matter.Body.applyForce(body, body.position, {
           x: tangentX * f,
           y: tangentY * f * 0.8,
@@ -1973,7 +2516,7 @@ export class RaceSimulation {
     }
 
     if (isWet && pig.rocketSputterTimer <= 0) {
-      pig.rocketSputterTimer = 0.16;
+      pig.rocketSputterTimer = 0.24;
       this.events.push({
         kind: 'rocket_sputter',
         x: body.position.x - 10,
@@ -1982,69 +2525,71 @@ export class RaceSimulation {
       });
     }
 
-    if (pig.burstRemaining > 0) {
+    if (pig.burstRemaining > 0 && !isWet) {
       pig.burstRemaining = Math.max(0, pig.burstRemaining - dtSec);
       const clampedAngle = Math.max(
         -0.38,
         Math.min(0.32, Math.atan2(Math.sin(body.angle), Math.cos(body.angle))),
       );
-      const thrustAngle = clampedAngle - 0.03;
-      // Lightly tuned Rocket thrust: BLAST (0.00156) .. BURN (0.00139)
-      let thrustMag = (0.00156 - u * 0.00017) * body.mass;
-      let capVx = 5.4 - u * 0.7; // 5.40 (BLAST) .. 4.70 (BURN)
-      if (isWet) {
-        thrustMag *= 0.48;
-        capVx *= 0.82;
+      const underOverpass = this.track.overpasses.some(
+        (op) => body.position.x >= op.startX - 10 && body.position.x <= op.endX + 10,
+      );
+      const thrustAngle = clampedAngle - (underOverpass ? 0.14 : 0.03);
+
+      // Milestone 8 Nerf (~14% lower thrust & top-speed ceiling)
+      let thrustMag = (0.00134 - u * 0.00015) * body.mass;
+      let capVx = 4.65 - u * 0.55; // 4.65 (BLAST) .. 4.10 (BURN)
+
+      // MUD Counter: heavy mud drag noticeably cuts rocket forward acceleration!
+      if (pig.grounded && pig.surface === 'mud') {
+        thrustMag *= 0.54;
+        capVx *= 0.78;
       }
+
       if (body.velocity.x < capVx) {
         Matter.Body.applyForce(body, body.position, {
           x: Math.cos(thrustAngle) * thrustMag,
           y: Math.sin(thrustAngle) * thrustMag,
         });
       }
-      if (pig.surface === 'wood_ramp' || !pig.grounded) {
+
+      // OVERPASS Counter: firing rockets underneath risks pitching up and bonking the timber beams!
+      if (underOverpass) {
+        Matter.Body.setAngularVelocity(body, body.angularVelocity - 0.0065);
+      } else if (pig.surface === 'wood_ramp' || !pig.grounded) {
         Matter.Body.setAngularVelocity(body, body.angularVelocity - (0.0024 - u * 0.001));
       }
-      // SYNERGY: Dry Rocket jet exhaust ignites Oil puddles right underneath!
-      if (!isWet) {
-        this.igniteNearbyOilPuddles(body.position.x - 10, 34);
-      }
-    } else {
+
+      // SYNERGY: Dry Rocket jet exhaust dries nearby Slime & ignites Bomb fuses faster!
+      this.dryNearbySlime(body.position.x - 10, 38, dtSec * 5.0);
+      this.accelerateNearbyBombs(body.position.x - 10, 42, dtSec * 2.5);
+    } else if (!isWet) {
       pig.actionCooldown -= dtSec;
       if (pig.actionCooldown <= 0) {
-        // BLAST (u=0): 0.75s burst + 2.68s cooldown (~3.43s cycle)
-        // BURN  (u=1): 0.32s burst + 0.70s cooldown (~1.02s cycle -> ~3.3x faster firing cadence!)
-        pig.burstRemaining = 0.75 - u * 0.43;
-        const baseCd = 2.68 - u * 1.98;
-        pig.actionCooldown = this.rng.range(baseCd * 0.9, baseCd * 1.1);
+        // BLAST (u=0): 0.70s burst + 3.35s cooldown (~4.05s cycle)
+        // BURN  (u=1): 0.30s burst + 0.78s cooldown (~1.08s cycle -> ~3.7x faster firing cadence!)
+        pig.burstRemaining = 0.7 - u * 0.4;
+        const baseCd = 3.35 - u * 2.57;
+        pig.actionCooldown = this.rng.range(baseCd * 0.92, baseCd * 1.08);
         pig.rocketBurstCount += 1;
 
-        // Brisk ignition chug pulse for BURN (especially smooth on climbs!)
-        if (!isWet && u > 0.25 && body.velocity.x < 4.75) {
-          const chugKick = (isUphill ? 0.25 : 0.16) * u;
+        // Brisk ignition chug pulse for BURN (trimmed peak speed)
+        if (u > 0.25 && body.velocity.x < 4.15) {
+          const chugKick = (isUphill ? 0.2 : 0.13) * u * (pig.surface === 'mud' ? 0.55 : 1.0);
           Matter.Body.setVelocity(body, {
             x: body.velocity.x + tangentX * chugKick,
             y: body.velocity.y + Math.min(0, tangentY * chugKick * 0.6),
           });
         }
 
-        if (isWet) {
-          this.events.push({
-            kind: 'rocket_sputter',
-            x: body.position.x - 10,
-            y: body.position.y - 4,
-            pigIndex: pig.index,
-          });
-        } else {
-          // intensity encodes BLAST (1.0) vs rapid BURN (0.35) so Foley & flame puffs feel distinct!
-          this.events.push({
-            kind: 'rocket_burst',
-            x: body.position.x - 10,
-            y: body.position.y - 3,
-            pigIndex: pig.index,
-            intensity: 1.0 - u * 0.65,
-          });
-        }
+        // intensity encodes BLAST (1.0) vs rapid BURN (0.35) so Foley & flame puffs feel distinct!
+        this.events.push({
+          kind: 'rocket_burst',
+          x: body.position.x - 10,
+          y: body.position.y - 3,
+          pigIndex: pig.index,
+          intensity: 1.0 - u * 0.65,
+        });
       }
     }
   }
@@ -2263,65 +2808,7 @@ export class RaceSimulation {
     }
   }
 
-  /** 7) Pogo (Stilt Spring Pole) — Tune HIGH (-1) <-> RAPID (+1) + Rhythm Combo Chain (0..4) */
-  private stepPogo(
-    pig: PigSimState,
-    dtSec: number,
-    tangentX: number,
-    tangentY: number,
-    isUphill: boolean,
-    mt: number,
-    skisMod: number,
-  ): void {
-    const body = pig.body;
-    pig.actionCooldown = Math.max(0, pig.actionCooldown - dtSec);
-
-    if (pig.grounded) {
-      const grip = pig.surface === 'mud' ? 0.54 : pig.surface === 'oil' ? 0.3 : 1.0;
-      const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.00075 * skisMod : 0;
-      const speedGap = Math.max(0, 2.4 - body.velocity.x);
-      if (speedGap > 0) {
-        const f = (0.0004 * (0.3 + speedGap * 0.4) * grip + uphillComp) * body.mass;
-        Matter.Body.applyForce(body, body.position, {
-          x: tangentX * f,
-          y: tangentY * f * 0.78,
-        });
-      }
-
-      if (pig.actionCooldown <= 0 && pig.jumpSuppressTimer <= 0) {
-        // Rhythm Combo Chain: clean consecutive bounces build momentum & tighter hop cadence up to 4 stacks!
-        const cleanLanding = Math.abs(body.angle) < 0.75 && pig.surface !== 'mud';
-        if (cleanLanding) {
-          pig.pogoCombo = Math.min(4, pig.pogoCombo + 1);
-        } else {
-          pig.pogoCombo = Math.max(0, pig.pogoCombo - 1);
-        }
-
-        const combo = pig.pogoCombo;
-        const hopVx = (isUphill ? 2.48 : 2.72) + mt * 0.18 + combo * 0.16;
-        const hopVy = (isUphill ? -3.85 : -3.65) + mt * 0.65 - combo * 0.07;
-        Matter.Body.setVelocity(body, {
-          x: Math.max(body.velocity.x + 0.34 + combo * 0.04, hopVx),
-          y: Math.min(body.velocity.y - 0.95, hopVy),
-        });
-        pig.hopStretch = 1.0 + combo * 0.1;
-        const baseCd = (0.74 - mt * 0.18) * (1 - combo * 0.065);
-        pig.actionCooldown = this.rng.range(baseCd * 0.9, baseCd * 1.1);
-        this.events.push({
-          kind: 'pogo_hop',
-          x: body.position.x,
-          y: body.position.y + 8,
-          pigIndex: pig.index,
-          combo,
-          intensity: 0.55 + combo * 0.11,
-        });
-      }
-    } else if (body.velocity.x < 2.15 + pig.pogoCombo * 0.1) {
-      Matter.Body.applyForce(body, body.position, { x: 0.00022 * body.mass, y: 0 });
-    }
-  }
-
-  /** 8) Flap (Cardboard Farm Wings) — Tune SKIM (-1) <-> DART (+1) */
+  /** 7) Flap (Cardboard Farm Wings) — Tune SKIM (-1) <-> DART (+1) */
   private stepFlap(
     pig: PigSimState,
     dtSec: number,
@@ -2372,6 +2859,173 @@ export class RaceSimulation {
       Matter.Body.applyForce(body, body.position, {
         x: body.velocity.x < 3.05 ? 0.00018 * body.mass : 0,
         y: -cushion,
+      });
+    }
+  }
+
+  /** 8) Blink (Anime Instant Transmission) — Tune FAR (-1) <-> QUICK (+1) */
+  private stepBlink(
+    pig: PigSimState,
+    dtSec: number,
+    tangentX: number,
+    tangentY: number,
+    isUphill: boolean,
+    mt: number,
+    skisMod: number,
+  ): void {
+    const body = pig.body;
+
+    // Active crouch windup (~0.28s) before instant forward warp!
+    if (pig.blinkWindup > 0) {
+      pig.blinkWindup -= dtSec;
+      Matter.Body.setVelocity(body, {
+        x: body.velocity.x * 0.94,
+        y: body.velocity.y,
+      });
+      if (pig.blinkWindup <= 0) {
+        const fromX = body.position.x;
+        const fromY = body.position.y;
+        const warpDist = 96 - mt * 30; // 126u (FAR) .. 66u (QUICK)
+        const targetX = Math.min(this.track.finishX + 18, fromX + warpDist);
+        const safeY = this.clampSafePosition(targetX, pig.bodyHeight);
+
+        Matter.Body.setPosition(body, { x: targetX, y: safeY });
+        Matter.Body.setAngle(body, sampleSurfaceAt(this.track, targetX).slopeRad * 0.45);
+        Matter.Body.setAngularVelocity(body, 0);
+        Matter.Body.setVelocity(body, {
+          x: Math.max(2.35, Math.min(3.75, body.velocity.x + 0.45)),
+          y: -0.3,
+        });
+
+        this.blinkTrails.push({
+          id: this.nextPhenomenonId++,
+          fromX,
+          fromY,
+          toX: targetX,
+          toY: safeY,
+          accentHex: pig.accentHex,
+          age: 0,
+          maxLife: 0.36,
+        });
+        this.counterStats.blinkWarps += 1;
+        this.events.push({ kind: 'blink_warp', x: targetX, y: safeY, pigIndex: pig.index });
+
+        const baseCd = 2.38 - mt * 0.78; // 3.16s (FAR) .. 1.60s (QUICK)
+        pig.actionCooldown = this.rng.range(baseCd * 0.92, baseCd * 1.08);
+      }
+      return;
+    }
+
+    pig.actionCooldown -= dtSec;
+    if (pig.actionCooldown <= 0 && body.position.x > this.track.gateX + 42) {
+      pig.blinkWindup = 0.28;
+      return;
+    }
+
+    // Modest base trot between warps
+    if (!pig.grounded) return;
+    const grip = pig.surface === 'oil' ? 0.34 : pig.surface === 'mud' ? 0.62 : 1.0;
+    const flatSpeed = 2.48 + mt * 0.14;
+    const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.00084 * skisMod : 0;
+    const speedGap = Math.max(0, flatSpeed - body.velocity.x);
+    if (speedGap > 0) {
+      const f = (0.00046 * (0.3 + speedGap * 0.44) * grip + uphillComp) * body.mass;
+      Matter.Body.applyForce(body, body.position, {
+        x: tangentX * f,
+        y: tangentY * f * 0.82,
+      });
+    }
+  }
+
+  /** 9) Kart (Mini Farm Kart) — Tune TURBO (-1: punchier slope/ramp turbo) <-> GRIP (+1: steadier mud/hills) */
+  private stepKart(
+    pig: PigSimState,
+    dtSec: number,
+    tangentX: number,
+    tangentY: number,
+    isUphill: boolean,
+    isDownhill: boolean,
+    mt: number,
+    skisMod: number,
+  ): void {
+    const body = pig.body;
+
+    // Charge Mini-Turbo when riding down slopes or slick terrain!
+    if (pig.grounded && pig.kartTurboTimer <= 0) {
+      const chargeRate =
+        pig.surface === 'oil'
+          ? 0.95
+          : isDownhill
+            ? 0.68
+            : pig.surface === 'wood_ramp'
+              ? 0.55
+              : 0;
+      if (chargeRate > 0) {
+        pig.kartCharge = Math.min(1, pig.kartCharge + chargeRate * dtSec * (1.1 - mt * 0.18));
+        if (pig.kartCharge > 0.28 && pig.kartSparkTimer <= 0) {
+          pig.kartSparkTimer = 0.12;
+          this.events.push({
+            kind: 'kart_spark',
+            x: body.position.x - 10,
+            y: body.position.y + 6,
+            pigIndex: pig.index,
+          });
+        }
+      } else {
+        pig.kartCharge = Math.max(0, pig.kartCharge - dtSec * 0.16);
+      }
+
+      if (pig.kartCharge >= 1) {
+        pig.kartCharge = 0;
+        pig.kartTurboTimer = 0.95 - mt * 0.2; // 1.15s (TURBO) .. 0.75s (GRIP)
+        const kick = 1.15 - mt * 0.3; // 1.45 (TURBO) .. 0.85 (GRIP)
+        Matter.Body.setVelocity(body, {
+          x: Math.min(5.2 - mt * 0.4, body.velocity.x + kick),
+          y: body.velocity.y,
+        });
+        this.counterStats.kartTurbos += 1;
+        this.events.push({
+          kind: 'kart_turbo',
+          x: body.position.x - 10,
+          y: body.position.y + 4,
+          pigIndex: pig.index,
+          intensity: 1.0 - (mt + 1) * 0.25,
+        });
+      }
+    }
+
+    if (!pig.grounded) return;
+
+    const mudGrip = 0.34 + mt * 0.2; // 0.14 (TURBO) .. 0.54 (GRIP)
+    const surfaceGrip =
+      pig.surface === 'mud'
+        ? mudGrip
+        : pig.surface === 'oil'
+          ? 0.72
+          : pig.surface === 'wood_ramp'
+            ? 1.14
+            : 1.0;
+
+    const turboActive = pig.kartTurboTimer > 0;
+    const baseFlat = 3.24 - mt * 0.1;
+    const targetSpeed = turboActive
+      ? 4.75 - mt * 0.38
+      : isDownhill
+        ? baseFlat * (1.2 - mt * 0.05)
+        : isUphill
+          ? 2.58 + mt * 0.32
+          : baseFlat;
+
+    const uphillStr = (1.1 + mt * 0.32) * skisMod;
+    const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.0009 * uphillStr : 0;
+    const speedGap = Math.max(0, targetSpeed - body.velocity.x);
+
+    if (speedGap > 0) {
+      const accelBase = turboActive ? 0.00092 : 0.00062;
+      const f = (accelBase * (0.34 + speedGap * 0.46) * surfaceGrip + uphillComp) * body.mass;
+      Matter.Body.applyForce(body, body.position, {
+        x: tangentX * f,
+        y: tangentY * f * 0.82,
       });
     }
   }

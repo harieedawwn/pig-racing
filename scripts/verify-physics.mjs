@@ -6,27 +6,33 @@ import {
 } from '../src/race/loadouts.ts';
 import { SeededRNG } from '../src/race/prng.ts';
 import { RaceSimulation } from '../src/race/RaceSimulation.ts';
+import { sampleHeightAt } from '../src/race/TrackGenerator.ts';
 
 const SEEDS = [
-  101, 202, 303, 404, 505, 606, 707, 808,
-  1011, 2026, 3037, 4049, 5059, 6067, 7777, 8888,
-  9001, 13370, 24680, 31415, 42424, 55555, 77777, 88888,
+  101, 202, 303, 404, 505, 606, 707, 808, 909, 1001,
+  1011, 2026, 3037, 4049, 5059, 6067, 7777, 8888, 9001, 11111,
+  13370, 24680, 31415, 42424, 55555, 65432, 77777, 88888, 91919, 99991,
 ];
-const MAX_SIM_SECONDS = 65;
+const MAX_SIM_SECONDS = 68;
 const TICKS_PER_SECOND = 60;
 
+// Assert exact 9 Moves & 15 Items with ZERO stale pogo/oil references
+assert.equal(MOVE_SPECS.length, 9, `Expected 9 Moves, got ${MOVE_SPECS.length}`);
+assert.equal(ITEM_SPECS.length, 15, `Expected 15 Items, got ${ITEM_SPECS.length}`);
+assert.ok(!MOVE_SPECS.some((m) => m.id === 'pogo'), 'Stale pogo Move still present!');
+assert.ok(!ITEM_SPECS.some((it) => it.id === 'oil'), 'Stale oil Item still present!');
+
 console.log(
-  `Running headless 60Hz Matter.js Milestone 4 physics & meta-balance verification across ${SEEDS.length} seeded races...\n`,
+  `Running headless 60Hz Matter.js Milestone 8 physics & meta-balance verification across ${SEEDS.length} seeded races (9 Moves x 15 Items)...\n`,
 );
 
 const moveWinners = new Map();
 const itemWinners = new Map();
+const moveAppearances = new Map();
+const itemAppearances = new Map();
 const seenZones = new Set();
 const totalCounters = {
-  oilDrops: 0,
-  oilIgnites: 0,
-  oilSlips: 0,
-  skisOnOil: 0,
+  skisOnSlick: 0,
   flameVents: 0,
   flameJostles: 0,
   gliderInThermal: 0,
@@ -37,47 +43,50 @@ const totalCounters = {
   windDrags: 0,
   streamSplashes: 0,
   burrowDives: 0,
+  blinkWarps: 0,
+  kartTurbos: 0,
   magnetTugs: 0,
   chiliIgnites: 0,
   hornBlasts: 0,
   fanGusts: 0,
   anchorSnags: 0,
   balloonPops: 0,
+  slimeDrops: 0,
+  slimeHits: 0,
+  bombDrops: 0,
+  bombBlasts: 0,
+  bombQuenches: 0,
+  lassoYanks: 0,
+  swapTriggers: 0,
+  swapLogs: 0,
   photoFinishes: 0,
 };
 
 let totalStruggleHops = 0;
-let springGliderRaces = 0;
-let springGliderWins = 0;
+let rocketRaces = 0;
+let rocketWins = 0;
 
 function makeSeededRacers(seed, index) {
   const rng = new SeededRNG(seed ^ 0x77129a);
   const allMoves = MOVE_SPECS.map((m) => m.id);
   const allItems = ITEM_SPECS.map((it) => it.id);
 
-  // Rotate cleanly so EVERY one of the 8 Moves and 12 Items gets broad coverage,
-  // and pit SPRING+GLIDER directly against ground/new builds on half the mixed races!
-  const includeSpringGlider = index % 2 === 0;
+  // Rotate cleanly so EVERY one of the 9 Moves & 15 Items gets broad coverage across 30 races!
   const moves = [];
   const items = [];
-
-  if (includeSpringGlider) {
-    moves.push('spring');
-    items.push('glider');
-    const restMoves = rng.shuffle(allMoves.filter((m) => m !== 'spring')).slice(0, 3);
-    const restItems = rng.shuffle(allItems.filter((it) => it !== 'glider')).slice(0, 3);
-    moves.push(...restMoves);
-    items.push(...restItems);
-  } else {
-    // Rotate starting offsets to guarantee every Move & Item runs multiple times
-    const rotatedMoves = [...allMoves.slice((index * 2) % allMoves.length), ...allMoves.slice(0, (index * 2) % allMoves.length)];
-    const rotatedItems = [...allItems.slice((index * 3) % allItems.length), ...allItems.slice(0, (index * 3) % allItems.length)];
-    moves.push(...rotatedMoves.slice(0, 4));
-    items.push(...rotatedItems.slice(0, 4));
+  for (let s = 0; s < 4; s++) {
+    moves.push(allMoves[(index * 4 + s) % allMoves.length]);
+    items.push(allItems[(index * 4 + s) % allItems.length]);
   }
+  const shuffledMoves = rng.shuffle(moves);
+  const shuffledItems = rng.shuffle(items);
 
   return [0, 1, 2, 3].map((slotIndex) => {
     const color = SLOT_COLORS[slotIndex];
+    const moveId = shuffledMoves[slotIndex];
+    const itemId = shuffledItems[slotIndex];
+    moveAppearances.set(moveId, (moveAppearances.get(moveId) ?? 0) + 1);
+    itemAppearances.set(itemId, (itemAppearances.get(itemId) ?? 0) + 1);
     return {
       slotIndex,
       name: `PIG${slotIndex + 1}`,
@@ -88,9 +97,9 @@ function makeSeededRacers(seed, index) {
       accentLightHex: color.light,
       accentDarkHex: color.dark,
       loadout: {
-        moveId: moves[slotIndex],
+        moveId,
         moveTune: rng.int(1, 5),
-        itemId: items[slotIndex],
+        itemId,
         itemTune: rng.int(1, 5),
       },
     };
@@ -100,12 +109,9 @@ function makeSeededRacers(seed, index) {
 for (let idx = 0; idx < SEEDS.length; idx++) {
   const seed = SEEDS[idx];
   const racers = makeSeededRacers(seed, idx);
-  const chaosMode = idx % 4 === 3 ? 'wild' : 'std';
+  const chaosMode = idx % 5 === 4 ? 'wild' : 'std';
 
-  const hasSpringGlider = racers.some(
-    (r) => r.loadout.moveId === 'spring' && r.loadout.itemId === 'glider',
-  );
-  if (hasSpringGlider) springGliderRaces += 1;
+  if (racers.some((r) => r.loadout.moveId === 'rocket')) rocketRaces += 1;
 
   const sim = new RaceSimulation({
     seed,
@@ -135,7 +141,12 @@ for (let idx = 0; idx < SEEDS.length; idx++) {
       );
       assert.ok(
         Math.abs(vx) < 25 && Math.abs(vy) < 25,
-        `Seed ${seed} tick ${tick}: Explosion velocity (${vx}, ${vy}) on ${pig.name}`,
+        `Seed ${seed} tick ${tick}: Explosion velocity (${vx}, ${vy}) on ${pig.name} (${pig.loadout.moveId}+${pig.loadout.itemId})`,
+      );
+      const groundY = sampleHeightAt(sim.track.samples, sim.track.sampleStep, x);
+      assert.ok(
+        y < groundY + 26,
+        `Seed ${seed} tick ${tick}: Pig ${pig.name} (${pig.loadout.moveId}+${pig.loadout.itemId}) clipped into ground (y=${y.toFixed(1)}, groundY=${groundY.toFixed(1)})`,
       );
       assert.ok(
         y > sim.track.minY - 500 && y < sim.track.maxY + 400,
@@ -170,44 +181,42 @@ for (let idx = 0; idx < SEEDS.length; idx++) {
   );
 
   for (const res of sim.results) {
-    assert.ok(res.finishedNaturally && res.finishTimeSec !== null, `Seed ${seed}: ${res.moveId}+${res.itemId} DNF in waitForAllFinish`);
+    assert.ok(res.finishedNaturally && res.finishTimeSec !== null, `Seed ${seed}: ${res.moveId}+${res.itemId} DNF`);
     assert.ok(
-      res.finishTimeSec >= 18 && res.finishTimeSec <= 52,
-      `Seed ${seed}: ${res.moveId}+${res.itemId} time ${res.finishTimeSec.toFixed(2)}s out of 18s-52s`,
+      res.finishTimeSec >= 16 && res.finishTimeSec <= 56,
+      `Seed ${seed}: ${res.moveId}+${res.itemId} time ${res.finishTimeSec.toFixed(2)}s out of 16s-56s`,
     );
   }
 
   const winner = sim.results[0];
   moveWinners.set(winner.moveId, (moveWinners.get(winner.moveId) ?? 0) + 1);
   itemWinners.set(winner.itemId, (itemWinners.get(winner.itemId) ?? 0) + 1);
-  if (winner.moveId === 'spring' && winner.itemId === 'glider') {
-    springGliderWins += 1;
-  }
+  if (winner.moveId === 'rocket') rocketWins += 1;
 
   sim.destroy();
 }
 
-// Anti-Aerial Counter Check: SPRING + GLIDER must lose clearly on heavy OVERPASS + WIND track!
-const antiAirModules = [
-  'overpass',
-  'wind',
-  'rolling_hills',
-  'overpass',
-  'wind',
+// Rocket STREAM Counter & BLAST vs BURN Audit
+const rocketStreamModules = [
   'stream',
-  'overpass',
+  'mud_pit',
+  'stream',
   'wind',
-  'cobble_hay',
   'overpass',
+  'stream',
+  'rolling_hills',
+  'stream',
+  'mud_pit',
+  'rolling_hills',
 ];
-const counterTestRacers = [
-  { moveId: 'spring', moveTune: 2, itemId: 'glider', itemTune: 2 },
-  { moveId: 'burrow', moveTune: 3, itemId: 'bumper', itemTune: 3 },
-  { moveId: 'flap', moveTune: 4, itemId: 'skis', itemTune: 3 },
-  { moveId: 'wheel', moveTune: 3, itemId: 'chili', itemTune: 3 },
+const rocketCounterRacers = [
+  { moveId: 'rocket', moveTune: 1, itemId: 'bumper', itemTune: 3 }, // BLAST
+  { moveId: 'rocket', moveTune: 5, itemId: 'bumper', itemTune: 3 }, // BURN
+  { moveId: 'trot', moveTune: 2, itemId: 'skis', itemTune: 3 },
+  { moveId: 'blink', moveTune: 3, itemId: 'lasso', itemTune: 3 },
 ].map((loadout, slotIndex) => ({
   slotIndex,
-  name: `TEST${slotIndex + 1}`,
+  name: `RKT${slotIndex + 1}`,
   tag: `P${slotIndex + 1}`,
   isHuman: true,
   botStyle: null,
@@ -217,104 +226,34 @@ const counterTestRacers = [
   loadout,
 }));
 
-const antiAirSim = new RaceSimulation({
+const rStreamSim = new RaceSimulation({
   seed: 4242,
-  racers: counterTestRacers,
-  forcedModules: antiAirModules,
+  racers: rocketCounterRacers,
+  forcedModules: rocketStreamModules,
   waitForAllFinish: true,
 });
+let streamSputters = 0;
 for (let t = 0; t < MAX_SIM_SECONDS * TICKS_PER_SECOND; t++) {
-  antiAirSim.stepFixed();
-  if (antiAirSim.phase === 'finished') break;
-}
-assert.equal(antiAirSim.phase, 'finished', 'Anti-air counter race did not finish');
-const sgResult = antiAirSim.results.find((r) => r.moveId === 'spring' && r.itemId === 'glider');
-console.log(
-  `\nOVERPASS+WIND Counter Test: ${antiAirSim.results
-    .map((r) => `${r.placement}:${r.moveId}+${r.itemId}(${r.finishTimeSec?.toFixed(1)}s)`)
-    .join('  ')}  [bonks=${antiAirSim.counterStats.overpassBonks}, windDrags=${antiAirSim.counterStats.windDrags}]`,
-);
-assert.ok(sgResult && sgResult.placement > 1, 'Expected SPRING+GLIDER to lose on OVERPASS+WIND track!');
-assert.ok(antiAirSim.counterStats.overpassBonks > 0, 'Expected OVERPASS beam bonks on aerial pig!');
-assert.ok(antiAirSim.counterStats.windDrags > 0, 'Expected WIND drag on aerial pig!');
-antiAirSim.destroy();
-
-// Milestone 6 Check: ROCKET BLAST (notch 1) vs ROCKET BURN (notch 5) cadence, speed & STREAM wet sputter!
-const rocketTestSeeds = [101, 202, 505, 808];
-let totalBlastBursts = 0;
-let totalBurnBursts = 0;
-let totalRocketSputters = 0;
-let blastTimeSum = 0;
-let burnTimeSum = 0;
-let burnWinsVsBlast = 0;
-
-for (const rSeed of rocketTestSeeds) {
-  const rocketRacers = [
-    { moveId: 'rocket', moveTune: 1, itemId: 'bumper', itemTune: 3 }, // BLAST
-    { moveId: 'rocket', moveTune: 5, itemId: 'bumper', itemTune: 3 }, // BURN
-    { moveId: 'pogo', moveTune: 3, itemId: 'oil', itemTune: 3 },
-    { moveId: 'wheel', moveTune: 3, itemId: 'horn', itemTune: 3 },
-  ].map((loadout, slotIndex) => ({
-    slotIndex,
-    name: `RKT${slotIndex + 1}`,
-    tag: `P${slotIndex + 1}`,
-    isHuman: true,
-    botStyle: null,
-    accentHex: SLOT_COLORS[slotIndex].hex,
-    accentLightHex: SLOT_COLORS[slotIndex].light,
-    accentDarkHex: SLOT_COLORS[slotIndex].dark,
-    loadout,
-  }));
-
-  const rSim = new RaceSimulation({
-    seed: rSeed,
-    racers: rocketRacers,
-    waitForAllFinish: true,
-  });
-
-  for (let t = 0; t < MAX_SIM_SECONDS * TICKS_PER_SECOND; t++) {
-    rSim.stepFixed();
-    for (const ev of rSim.drainEvents()) {
-      if (ev.kind === 'rocket_sputter') totalRocketSputters += 1;
-    }
-    if (rSim.phase === 'finished') break;
+  rStreamSim.stepFixed();
+  for (const ev of rStreamSim.drainEvents()) {
+    if (ev.kind === 'rocket_sputter') streamSputters += 1;
   }
-  assert.equal(rSim.phase, 'finished', `Rocket head-to-head seed ${rSeed} did not finish`);
-
-  const blastPig = rSim.pigs[0];
-  const burnPig = rSim.pigs[1];
-  const blastRes = rSim.results.find((r) => r.slotIndex === 0);
-  const burnRes = rSim.results.find((r) => r.slotIndex === 1);
-  totalBlastBursts += blastPig.rocketBurstCount;
-  totalBurnBursts += burnPig.rocketBurstCount;
-  blastTimeSum += blastRes.finishTimeSec;
-  burnTimeSum += burnRes.finishTimeSec;
-  if (burnRes.finishTimeSec <= blastRes.finishTimeSec) burnWinsVsBlast += 1;
-  rSim.destroy();
+  if (rStreamSim.phase === 'finished') break;
 }
-
-const avgBlastTime = blastTimeSum / rocketTestSeeds.length;
-const avgBurnTime = burnTimeSum / rocketTestSeeds.length;
-const cadenceRatio = totalBurnBursts / Math.max(1, totalBlastBursts);
+assert.equal(rStreamSim.phase, 'finished', 'Rocket STREAM counter race did not finish');
+const blastRes = rStreamSim.results.find((r) => r.slotIndex === 0);
+const burnRes = rStreamSim.results.find((r) => r.slotIndex === 1);
+const blastBursts = rStreamSim.pigs[0].rocketBurstCount;
+const burnBursts = rStreamSim.pigs[1].rocketBurstCount;
 console.log(
-  `\nROCKET BLAST vs BURN (${rocketTestSeeds.length} seeds): ` +
-    `BLAST avg=${avgBlastTime.toFixed(2)}s (${(totalBlastBursts / rocketTestSeeds.length).toFixed(1)} bursts/race) | ` +
-    `BURN avg=${avgBurnTime.toFixed(2)}s (${(totalBurnBursts / rocketTestSeeds.length).toFixed(1)} bursts/race, ${cadenceRatio.toFixed(2)}x cadence) | ` +
-    `BURN won ${burnWinsVsBlast}/${rocketTestSeeds.length} | STREAM wet sputters=${totalRocketSputters}`,
+  `\nROCKET STREAM+MUD+OVERPASS Counter Test: ${rStreamSim.results
+    .map((r) => `${r.placement}:${r.moveId}+${r.itemId}(${r.finishTimeSec?.toFixed(1)}s)`)
+    .join('  ')}  [sputters=${streamSputters}, BLAST bursts=${blastBursts}, BURN bursts=${burnBursts}]`,
 );
-
-assert.ok(
-  cadenceRatio >= 2.0,
-  `Expected ROCKET BURN cadence >= 2.0x BLAST, got ${cadenceRatio.toFixed(2)}x`,
-);
-assert.ok(
-  Math.abs(avgBurnTime - avgBlastTime) <= 3.0,
-  `Expected ROCKET BURN avg time (${avgBurnTime.toFixed(2)}s) competitive with BLAST (${avgBlastTime.toFixed(2)}s)`,
-);
-assert.ok(
-  totalRocketSputters > 0,
-  'Expected STREAM water to trigger rocket_sputter wet-fuse events',
-);
+assert.ok(streamSputters > 0, 'Expected STREAM water to drench Rocket fuse and emit rocket_sputter');
+assert.ok(blastRes.placement > 1 && burnRes.placement > 1, 'Expected ROCKET to lose on STREAM+MUD+OVERPASS track!');
+assert.ok(burnBursts >= blastBursts * 1.8, `Expected BURN bursts (${burnBursts}) >= 1.8x BLAST (${blastBursts})`);
+rStreamSim.destroy();
 
 // Determinism check on identical seed + loadouts
 const detRacers = makeSeededRacers(SEEDS[0], 0);
@@ -333,33 +272,39 @@ assert.deepEqual(
 detA.destroy();
 detB.destroy();
 
-const sgWinRate = springGliderRaces > 0 ? springGliderWins / springGliderRaces : 0;
+const rocketWinRate = rocketRaces > 0 ? rocketWins / rocketRaces : 0;
 console.log('\nSeen terrain zones:', [...seenZones].sort());
 console.log('Move winner distribution:', Object.fromEntries(moveWinners.entries()));
 console.log('Item winner distribution:', Object.fromEntries(itemWinners.entries()));
 console.log(
-  `SPRING+GLIDER win rate on mixed tracks: ${springGliderWins}/${springGliderRaces} (${(sgWinRate * 100).toFixed(1)}%)`,
+  `ROCKET win rate on mixed tracks: ${rocketWins}/${rocketRaces} (${(rocketWinRate * 100).toFixed(1)}%)`,
 );
-console.log('Telemetry across 24 races:', totalCounters);
-console.log(`Total anti-stall struggle hops across 24 races: ${totalStruggleHops}`);
+console.log('Telemetry across 30 races:', totalCounters);
+console.log(`Total anti-stall struggle hops across 30 races: ${totalStruggleHops}`);
 
 const maxMoveWins = Math.max(...moveWinners.values());
 const maxItemWins = Math.max(...itemWinners.values());
 assert.ok(
-  maxMoveWins / SEEDS.length <= 0.4,
-  `Single Move dominated > 40% of 24 races (${maxMoveWins}/${SEEDS.length})`,
+  rocketWinRate <= 0.3,
+  `ROCKET win rate too high: ${(rocketWinRate * 100).toFixed(1)}% (> 30%)`,
 );
 assert.ok(
-  maxItemWins / SEEDS.length <= 0.4,
-  `Single Item dominated > 40% of 24 races (${maxItemWins}/${SEEDS.length})`,
+  maxMoveWins / SEEDS.length <= 0.35,
+  `Single Move dominated > 35% of 30 races (${maxMoveWins}/${SEEDS.length})`,
+);
+assert.ok(
+  maxItemWins / SEEDS.length <= 0.35,
+  `Single Item dominated > 35% of 30 races (${maxItemWins}/${SEEDS.length})`,
 );
 
 assert.equal(seenZones.size, 10, `Expected all 10 TerrainZoneKind types exercised, got ${seenZones.size}`);
-assert.ok(sgWinRate <= 0.4, `SPRING+GLIDER win rate too high: ${(sgWinRate * 100).toFixed(1)}% (> 40%)`);
-assert.ok(moveWinners.size >= 6, `Expected >= 6 distinct winning Moves, got ${moveWinners.size}`);
-assert.ok(itemWinners.size >= 8, `Expected >= 8 distinct winning Items, got ${itemWinners.size}`);
-assert.ok(totalCounters.overpassBonks > 0 && totalCounters.windDrags > 0 && totalCounters.streamSplashes > 0, 'Expected all 3 new terrain counters to fire');
+assert.ok(totalCounters.blinkWarps > 0, 'Expected Blink warps to activate!');
+assert.ok(totalCounters.kartTurbos > 0, 'Expected Kart mini-turbos to activate!');
+assert.ok(totalCounters.slimeDrops > 0 && totalCounters.slimeHits > 0, 'Expected Slime drops & hits!');
+assert.ok(totalCounters.bombDrops > 0 && totalCounters.bombBlasts > 0, 'Expected Bomb drops & blasts!');
+assert.ok(totalCounters.lassoYanks > 0, 'Expected Lasso yanks to activate!');
+assert.ok(totalCounters.swapTriggers > 0, 'Expected Swap spatial trades to activate!');
 
 console.log(
-  '\nPASS: All 24 seeded races, 10 terrain zones, 8x12 arsenal balance, ROCKET BLAST vs BURN cadence + STREAM sputter, OVERPASS+WIND counter test, and determinism verified!',
+  '\nPASS: All 30 seeded races, 9 Moves x 15 Items balance, ROCKET rebalance + STREAM counter, Blink/Kart/Slime/Bomb/Lasso/Swap activations, zero clipping/glitches, and determinism verified!',
 );

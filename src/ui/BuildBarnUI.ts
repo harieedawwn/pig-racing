@@ -144,9 +144,7 @@ export class BuildBarnUI {
     const cycleRate = this.excitedTimer > 0 ? 17 : 13.5;
     const frameIdx = Math.floor(this.animClock * cycleRate) % RACE_PIG_FRAME_COUNT;
     const leaping =
-      ((this.loadout.moveId === 'spring' ||
-        this.loadout.moveId === 'pogo' ||
-        this.loadout.moveId === 'flap') &&
+      ((this.loadout.moveId === 'spring' || this.loadout.moveId === 'flap') &&
         (frameIdx === 2 || frameIdx === 3)) ||
       this.excitedTimer > 0.14;
     const gliderOpen =

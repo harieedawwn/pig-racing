@@ -402,6 +402,7 @@ export class RaceHUD {
 
   private renderHeatResultsBoard(results: readonly RaceResultEntry[]): void {
     if (!this.resultsHost) return;
+    foleyAudio.playCelebrationClappers();
     const isFinalHeat = this.heatIndex >= this.heatsTotal;
 
     const rowsHtml = results
@@ -532,6 +533,7 @@ export class RaceHUD {
   private renderCupPodium(): void {
     if (!this.resultsHost || this.podiumShown) return;
     this.podiumShown = true;
+    foleyAudio.playCelebrationClappers();
 
     const { ranked, hasPointTie } = sortCupStandings(this.roster);
     const badgesMap = computePodiumBadges(this.roster);

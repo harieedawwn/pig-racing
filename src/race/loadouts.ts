@@ -5,11 +5,11 @@ export type MoveId =
   | 'roll'
   | 'burrow'
   | 'wheel'
-  | 'pogo'
-  | 'flap';
+  | 'flap'
+  | 'blink'
+  | 'kart';
 
 export type ItemId =
-  | 'oil'
   | 'skis'
   | 'flame'
   | 'glider'
@@ -20,7 +20,11 @@ export type ItemId =
   | 'horn'
   | 'fan'
   | 'anchor'
-  | 'balloon';
+  | 'balloon'
+  | 'slime'
+  | 'bomb'
+  | 'lasso'
+  | 'swap';
 
 export type TuneLevel = 1 | 2 | 3 | 4 | 5;
 export type ChaosMode = 'std' | 'wild';
@@ -92,7 +96,7 @@ export const MOVE_SPECS: readonly MoveSpec[] = [
   {
     id: 'rocket',
     label: 'Rocket',
-    effectHint: 'Rocket: Jet bursts; creeks wet fuse',
+    effectHint: 'Rocket: Jet bursts; water kills fuse',
     tuneHint: 'BLAST: huge burst  |  BURN: rapid chugs',
     tuneLeftLabel: 'BLAST',
     tuneRightLabel: 'BURN',
@@ -140,16 +144,6 @@ export const MOVE_SPECS: readonly MoveSpec[] = [
     tuneRightIcon: 'tune-pace',
   },
   {
-    id: 'pogo',
-    label: 'Pogo',
-    effectHint: 'Pogo: Clean hop chains build speed',
-    tuneHint: 'HIGH: clears tall bales  |  RAPID: tight hops',
-    tuneLeftLabel: 'HIGH',
-    tuneRightLabel: 'RAPID',
-    tuneLeftIcon: 'tune-arc',
-    tuneRightIcon: 'tune-hop',
-  },
-  {
     id: 'flap',
     label: 'Flap',
     effectHint: 'Flap: Low skim clears mud & roofs',
@@ -159,24 +153,34 @@ export const MOVE_SPECS: readonly MoveSpec[] = [
     tuneLeftIcon: 'tune-glide',
     tuneRightIcon: 'tune-blast',
   },
+  {
+    id: 'blink',
+    label: 'Blink',
+    effectHint: 'Blink: Instant warp past mud & hay',
+    tuneHint: 'FAR: long warps  |  QUICK: rapid hops',
+    tuneLeftLabel: 'FAR',
+    tuneRightLabel: 'QUICK',
+    tuneLeftIcon: 'tune-reach',
+    tuneRightIcon: 'tune-quick',
+  },
+  {
+    id: 'kart',
+    label: 'Kart',
+    effectHint: 'Kart: Slope/ramp turbo; mud bogs down',
+    tuneHint: 'TURBO: fierce bursts  |  GRIP: steady mud',
+    tuneLeftLabel: 'TURBO',
+    tuneRightLabel: 'GRIP',
+    tuneLeftIcon: 'tune-blast',
+    tuneRightIcon: 'tune-grip',
+  },
 ] as const;
 
 export const ITEM_SPECS: readonly ItemSpec[] = [
   {
-    id: 'oil',
-    label: 'Oil',
-    effectHint: 'Oil: Recoil squirt + slick traps',
-    tuneHint: 'EARLY: front-half traps  |  LATE: finish traps',
-    tuneLeftLabel: 'EARLY',
-    tuneRightLabel: 'LATE',
-    tuneLeftIcon: 'tune-early',
-    tuneRightIcon: 'tune-late',
-  },
-  {
     id: 'skis',
     label: 'Skis',
-    effectHint: 'Skis: Surges on oil & creek water',
-    tuneHint: 'GLIDE: max oil boost  |  CARVE: steadier hills',
+    effectHint: 'Skis: Surges on slick & creek water',
+    tuneHint: 'GLIDE: max slick boost  |  CARVE: steadier hills',
     tuneLeftLabel: 'GLIDE',
     tuneRightLabel: 'CARVE',
     tuneLeftIcon: 'tune-glide',
@@ -185,7 +189,7 @@ export const ITEM_SPECS: readonly ItemSpec[] = [
   {
     id: 'flame',
     label: 'Flame',
-    effectHint: 'Flame: Vents hot updrafts behind pig',
+    effectHint: 'Flame: Hot updrafts; dries slime fast',
     tuneHint: 'HOT: tall fierce heat  |  WIDE: broad plume',
     tuneLeftLabel: 'HOT',
     tuneRightLabel: 'WIDE',
@@ -282,6 +286,46 @@ export const ITEM_SPECS: readonly ItemSpec[] = [
     tuneLeftIcon: 'tune-lift',
     tuneRightIcon: 'tune-quick',
   },
+  {
+    id: 'slime',
+    label: 'Slime',
+    effectHint: 'Slime: Sticky green goo slows rivals',
+    tuneHint: 'STICK: heavy drag  |  GLOB: frequent drops',
+    tuneLeftLabel: 'STICK',
+    tuneRightLabel: 'GLOB',
+    tuneLeftIcon: 'tune-heavy',
+    tuneRightIcon: 'tune-quick',
+  },
+  {
+    id: 'bomb',
+    label: 'Bomb',
+    effectHint: 'Bomb: Rolling fuse blast; creek quenches',
+    tuneHint: 'SHORT: close blast  |  ROLL: downhill fuse',
+    tuneLeftLabel: 'SHORT',
+    tuneRightLabel: 'ROLL',
+    tuneLeftIcon: 'tune-blast',
+    tuneRightIcon: 'tune-reach',
+  },
+  {
+    id: 'lasso',
+    label: 'Lasso',
+    effectHint: 'Lasso: Yanks rival & vaults past',
+    tuneHint: 'YANK: hard slingshot  |  REACH: long rope',
+    tuneLeftLabel: 'YANK',
+    tuneRightLabel: 'REACH',
+    tuneLeftIcon: 'tune-pull',
+    tuneRightIcon: 'tune-reach',
+  },
+  {
+    id: 'swap',
+    label: 'Swap',
+    effectHint: 'Swap: Trades spots; 1st drops decoy log',
+    tuneHint: 'NEAR: faster reuse  |  FAR: wide lock-on',
+    tuneLeftLabel: 'NEAR',
+    tuneRightLabel: 'FAR',
+    tuneLeftIcon: 'tune-quick',
+    tuneRightIcon: 'tune-reach',
+  },
 ] as const;
 
 export const MOVE_BY_ID: Record<MoveId, MoveSpec> = Object.fromEntries(
@@ -293,20 +337,21 @@ export const ITEM_BY_ID: Record<ItemId, ItemSpec> = Object.fromEntries(
 ) as Record<ItemId, ItemSpec>;
 
 export const DEFAULT_LOADOUTS: readonly PigLoadout[] = [
-  { moveId: 'trot', moveTune: 3, itemId: 'oil', itemTune: 3 },
-  { moveId: 'rocket', moveTune: 3, itemId: 'glider', itemTune: 3 },
-  { moveId: 'wheel', moveTune: 3, itemId: 'skis', itemTune: 3 },
+  { moveId: 'trot', moveTune: 3, itemId: 'slime', itemTune: 3 },
+  { moveId: 'kart', moveTune: 3, itemId: 'lasso', itemTune: 3 },
+  { moveId: 'blink', moveTune: 3, itemId: 'skis', itemTune: 3 },
   { moveId: 'roll', moveTune: 3, itemId: 'bumper', itemTune: 3 },
 ] as const;
 
 /**
- * Returns a short synergy label when a pig equips one of the 3 emergent physical synergy pairs
+ * Returns a short synergy label when a pig equips one of the emergent physical synergy pairs
  * (used only for a subtle pixel spark badge inside BUILD_BARN — never mid-race text).
  */
 export function getSynergyBonus(moveId: MoveId, itemId: ItemId): string | null {
-  if (moveId === 'rocket' && itemId === 'oil') return 'FIRE OIL';
+  if (moveId === 'rocket' && itemId === 'bomb') return 'BLAST FUSE';
   if (moveId === 'roll' && itemId === 'bumper') return 'HAY DOZER';
   if (moveId === 'spring' && itemId === 'coil') return 'MEGA VAULT';
+  if (moveId === 'kart' && itemId === 'skis') return 'SLICK TURBO';
   return null;
 }
 
@@ -332,7 +377,7 @@ export function createDefaultRacers(humanPlayers: number): RacerConfig[] {
 
 /**
  * Deterministic Bot loadout builder based on its visible Bot Style icon
- * (BRUISER / FLYER / SLICK) across the 8x12 arsenal, optionally respecting Heat Cooldown locks.
+ * (BRUISER / FLYER / SLICK) across the 9x15 arsenal, optionally respecting Heat Cooldown locks.
  */
 export function buildBotLoadout(
   style: BotStyleId,
@@ -346,14 +391,14 @@ export function buildBotLoadout(
 
   const movePools: Record<BotStyleId, readonly MoveId[]> = {
     bruiser: ['roll', 'trot', 'burrow', 'wheel'],
-    flyer: ['rocket', 'spring', 'pogo', 'flap'],
-    slick: ['wheel', 'flap', 'trot', 'burrow'],
+    flyer: ['rocket', 'spring', 'flap', 'blink'],
+    slick: ['kart', 'blink', 'wheel', 'trot'],
   };
 
   const itemPools: Record<BotStyleId, readonly ItemId[]> = {
-    bruiser: ['bumper', 'coil', 'horn', 'anchor'],
-    flyer: ['glider', 'flame', 'balloon', 'fan'],
-    slick: ['oil', 'skis', 'magnet', 'chili'],
+    bruiser: ['bumper', 'coil', 'horn', 'anchor', 'bomb'],
+    flyer: ['glider', 'flame', 'balloon', 'fan', 'swap'],
+    slick: ['skis', 'magnet', 'chili', 'slime', 'lasso'],
   };
 
   const allowedMoves = movePools[style].filter((m) => m !== lockedMoveId);

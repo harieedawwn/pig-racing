@@ -114,29 +114,45 @@ class FoleyAudioEngine {
 
       const ctx = new AudioCtx();
 
-      // Master Low-Pass (< 600Hz gentle physical Foley ceiling)
+      // Mobile-Audible Warm Master Bus (ZERO BGM, ZERO 8-bit/arcade beeps, ZERO shrill screeches):
+      // Sources -> LowPass (1350Hz) -> Woody Presence (+4dB @ 750Hz) -> Compressor (-14dB, 4.5:1)
+      //         -> Makeup Gain (2.95x) -> Safety Limiter (-1dB) -> Master Volume Gain -> destination
       const lowPass = ctx.createBiquadFilter();
       lowPass.type = 'lowpass';
-      lowPass.frequency.value = 560;
+      lowPass.frequency.value = 1350;
       lowPass.Q.value = 0.55;
 
-      // Master Anti-Clipping Dynamics Compressor + Makeup Gain for clear loudness
+      const presence = ctx.createBiquadFilter();
+      presence.type = 'peaking';
+      presence.frequency.value = 750;
+      presence.Q.value = 0.9;
+      presence.gain.value = 4.0;
+
       const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -18;
-      comp.knee.value = 10;
-      comp.ratio.value = 4;
+      comp.threshold.value = -14;
+      comp.knee.value = 8;
+      comp.ratio.value = 4.5;
       comp.attack.value = 0.003;
-      comp.release.value = 0.14;
+      comp.release.value = 0.12;
 
       const makeup = ctx.createGain();
-      makeup.gain.value = 2.55;
+      makeup.gain.value = 2.95;
+
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -1;
+      limiter.knee.value = 0;
+      limiter.ratio.value = 20;
+      limiter.attack.value = 0.001;
+      limiter.release.value = 0.04;
 
       const masterGain = ctx.createGain();
       masterGain.gain.value = this.targetMasterLinearGain();
 
-      lowPass.connect(comp);
+      lowPass.connect(presence);
+      presence.connect(comp);
       comp.connect(makeup);
-      makeup.connect(masterGain);
+      makeup.connect(limiter);
+      limiter.connect(masterGain);
       masterGain.connect(ctx.destination);
 
       this.ctx = ctx;
@@ -1682,6 +1698,345 @@ class FoleyAudioEngine {
       tailSec: 0.04,
       kind: 'white',
       modes: [{ freq: 340, q: 7.5, gain: 0.72 }],
+    });
+  }
+
+  /** Celebratory rustic wooden clappers + warm damped iron farm bell on HEAT_RESULTS & CUP_PODIUM. */
+  public playCelebrationClappers(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass) return;
+    if (!this.canPlay('celebrate', 550)) return;
+
+    const now = this.ctx.currentTime;
+    const claps = [0, 0.085, 0.165, 0.27] as const;
+    for (let i = 0; i < claps.length; i++) {
+      const t = now + claps[i]!;
+      this.triggerNoiseBurst({
+        kind: 'white',
+        startTime: t,
+        duration: 0.022,
+        attack: 0.0012,
+        gain: 0.82,
+        filterType: 'bandpass',
+        freqStart: this.jitter(760 + i * 45),
+        freqEnd: 410,
+        q: 1.6,
+      });
+      this.triggerModalStrike({
+        startTime: t,
+        impulseSec: 0.005,
+        tailSec: 0.036,
+        kind: 'white',
+        modes: [
+          { freq: 440 + i * 30, q: 3.4, gain: 1.35 },
+          { freq: 720 + i * 35, q: 2.8, gain: 0.95 },
+        ],
+      });
+    }
+    // Warm cast-iron farm bell ring right after the clappers
+    this.triggerModalStrike({
+      startTime: now + 0.19,
+      impulseSec: 0.008,
+      tailSec: 0.42,
+      kind: 'white',
+      modes: [
+        { freq: 310, q: 16, gain: 1.2 },
+        { freq: 520, q: 18, gain: 0.85 },
+        { freq: 785, q: 14, gain: 0.55 },
+      ],
+    });
+  }
+
+  /** Warm wooden farm-kart engine putter & axle rattle for KART move. */
+  public playKartPutter(speedNorm = 0.7): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass) return;
+    if (!this.canPlay('kart_putter', 95)) return;
+
+    const now = this.ctx.currentTime;
+    const amp = Math.max(0.28, Math.min(0.68, 0.3 + speedNorm * 0.36));
+    this.triggerNoiseBurst({
+      kind: 'brown',
+      startTime: now,
+      duration: 0.048,
+      attack: 0.004,
+      gain: amp * 0.95,
+      filterType: 'bandpass',
+      freqStart: this.jitter(165 + speedNorm * 85),
+      freqEnd: 115,
+      q: 2.2,
+    });
+    this.triggerModalStrike({
+      startTime: now,
+      impulseSec: 0.004,
+      tailSec: 0.022,
+      kind: 'white',
+      modes: [
+        { freq: 360 + speedNorm * 140, q: 3.0, gain: amp * 1.15 },
+        { freq: 680 + speedNorm * 110, q: 2.5, gain: amp * 0.75 },
+      ],
+    });
+  }
+
+  /** Crisp wheel-spark crackle + airy turbo burst whoosh for KART Mini-Turbo! */
+  public playKartTurbo(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass) return;
+    if (!this.canPlay('kart_turbo', 240)) return;
+
+    const now = this.ctx.currentTime;
+    this.triggerNoiseBurst({
+      kind: 'white',
+      startTime: now,
+      duration: 0.045,
+      attack: 0.002,
+      gain: 0.72,
+      filterType: 'bandpass',
+      freqStart: 920,
+      freqEnd: 520,
+      q: 1.5,
+    });
+    this.triggerNoiseBurst({
+      kind: 'pink',
+      startTime: now + 0.01,
+      duration: 0.24,
+      attack: 0.014,
+      gain: 0.74,
+      filterType: 'bandpass',
+      freqStart: this.jitter(320),
+      freqEnd: this.jitter(780),
+      q: 1.3,
+    });
+    this.triggerNoiseBurst({
+      kind: 'brown',
+      startTime: now,
+      duration: 0.2,
+      attack: 0.01,
+      gain: 0.65,
+      filterType: 'lowpass',
+      freqStart: 360,
+      freqEnd: 140,
+    });
+  }
+
+  /** Sharp anime air-slice snap for BLINK instant transmission (zero synth, pure physical air cut!). */
+  public playBlinkWarp(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass) return;
+    if (!this.canPlay('blink', 180)) return;
+
+    const now = this.ctx.currentTime;
+    // Ultra-crisp high-speed air-cut transient
+    this.triggerNoiseBurst({
+      kind: 'white',
+      startTime: now,
+      duration: 0.055,
+      attack: 0.0015,
+      gain: 0.92,
+      filterType: 'bandpass',
+      freqStart: this.jitter(1120),
+      freqEnd: this.jitter(340),
+      q: 1.8,
+    });
+    // Secondary displaced-air snap pop
+    this.triggerNoiseBurst({
+      kind: 'pink',
+      startTime: now + 0.018,
+      duration: 0.075,
+      attack: 0.002,
+      gain: 0.72,
+      filterType: 'bandpass',
+      freqStart: this.jitter(640),
+      freqEnd: 185,
+      q: 1.4,
+    });
+  }
+
+  /** Wet bubbly viscous glop for SLIME splatter & sticky hits. */
+  public playSlimeGlop(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass) return;
+    if (!this.canPlay('slime', 160)) return;
+
+    const now = this.ctx.currentTime;
+    this.triggerNoiseBurst({
+      kind: 'pink',
+      startTime: now,
+      duration: 0.085,
+      attack: 0.006,
+      gain: 0.72,
+      filterType: 'bandpass',
+      freqStart: this.jitter(220),
+      freqEnd: this.jitter(580),
+      q: 4.2,
+    });
+    this.triggerNoiseBurst({
+      kind: 'pink',
+      startTime: now + 0.032,
+      duration: 0.065,
+      attack: 0.005,
+      gain: 0.56,
+      filterType: 'bandpass',
+      freqStart: this.jitter(420),
+      freqEnd: this.jitter(210),
+      q: 3.6,
+    });
+  }
+
+  /** Sizzling spark fuse hiss when BOMB drops. */
+  public playBombFuse(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass) return;
+    if (!this.canPlay('bomb_fuse', 240)) return;
+
+    const now = this.ctx.currentTime;
+    this.triggerNoiseBurst({
+      kind: 'white',
+      startTime: now,
+      duration: 0.22,
+      attack: 0.012,
+      gain: 0.58,
+      filterType: 'bandpass',
+      freqStart: this.jitter(980),
+      freqEnd: this.jitter(660),
+      q: 1.6,
+    });
+  }
+
+  /** Punchy air-thump detonation + crisp straw/earth scatter for BOMB blast. */
+  public playBombBlast(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass) return;
+    if (!this.canPlay('bomb_blast', 190)) return;
+
+    const now = this.ctx.currentTime;
+    this.triggerNoiseBurst({
+      kind: 'brown',
+      startTime: now,
+      duration: 0.34,
+      attack: 0.003,
+      gain: 0.96,
+      filterType: 'lowpass',
+      freqStart: 420,
+      freqEnd: 78,
+    });
+    this.triggerNoiseBurst({
+      kind: 'white',
+      startTime: now,
+      duration: 0.055,
+      attack: 0.0015,
+      gain: 0.88,
+      filterType: 'bandpass',
+      freqStart: this.jitter(820),
+      freqEnd: 260,
+      q: 1.2,
+    });
+    this.triggerNoiseBurst({
+      kind: 'pink',
+      startTime: now + 0.03,
+      duration: 0.24,
+      attack: 0.01,
+      gain: 0.65,
+      filterType: 'bandpass',
+      freqStart: 480,
+      freqEnd: 160,
+      q: 1.1,
+    });
+  }
+
+  /** Wet steam hiss when a rolling BOMB is quenched in STREAM water. */
+  public playBombQuench(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass) return;
+    if (!this.canPlay('bomb_quench', 220)) return;
+
+    const now = this.ctx.currentTime;
+    this.triggerNoiseBurst({
+      kind: 'white',
+      startTime: now,
+      duration: 0.24,
+      attack: 0.008,
+      gain: 0.64,
+      filterType: 'bandpass',
+      freqStart: this.jitter(1040),
+      freqEnd: this.jitter(360),
+      q: 1.4,
+    });
+  }
+
+  /** Taut hemp rope whip-snap for LASSO cast & yank! */
+  public playLassoWhip(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass) return;
+    if (!this.canPlay('lasso', 200)) return;
+
+    const now = this.ctx.currentTime;
+    // Rope whoosh
+    this.triggerNoiseBurst({
+      kind: 'pink',
+      startTime: now,
+      duration: 0.075,
+      attack: 0.008,
+      gain: 0.65,
+      filterType: 'bandpass',
+      freqStart: this.jitter(340),
+      freqEnd: this.jitter(820),
+      q: 1.5,
+    });
+    // Crisp whip-crack transient at the end of the snap
+    this.triggerNoiseBurst({
+      kind: 'white',
+      startTime: now + 0.042,
+      duration: 0.022,
+      attack: 0.001,
+      gain: 0.92,
+      filterType: 'bandpass',
+      freqStart: this.jitter(1080),
+      freqEnd: 460,
+      q: 1.9,
+    });
+  }
+
+  /** Crisp vacuum-pop implosion for SWAP spatial trade & decoy log substitution! */
+  public playSwapImplode(): void {
+    this.unlock();
+    if (this.muted || !this.ctx || !this.masterLowPass) return;
+    if (!this.canPlay('swap', 220)) return;
+
+    const now = this.ctx.currentTime;
+    // Fast inward air suction sweep
+    this.triggerNoiseBurst({
+      kind: 'pink',
+      startTime: now,
+      duration: 0.095,
+      attack: 0.025,
+      gain: 0.72,
+      filterType: 'bandpass',
+      freqStart: this.jitter(260),
+      freqEnd: this.jitter(920),
+      q: 2.2,
+    });
+    // Crisp vacuum implosion pop at peak!
+    this.triggerNoiseBurst({
+      kind: 'white',
+      startTime: now + 0.072,
+      duration: 0.024,
+      attack: 0.001,
+      gain: 0.94,
+      filterType: 'bandpass',
+      freqStart: this.jitter(960),
+      freqEnd: 310,
+      q: 1.6,
+    });
+    this.triggerModalStrike({
+      startTime: now + 0.072,
+      impulseSec: 0.004,
+      tailSec: 0.036,
+      kind: 'white',
+      modes: [
+        { freq: 420, q: 4.5, gain: 1.15 },
+        { freq: 760, q: 3.8, gain: 0.85 },
+      ],
     });
   }
 }

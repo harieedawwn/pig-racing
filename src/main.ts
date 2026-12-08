@@ -520,13 +520,12 @@ async function bootstrap(): Promise<void> {
     throw new Error('Missing #stage-host or #ui-root mount elements');
   }
 
-  const unlockOnce = (): void => {
+  const unlockAudio = (): void => {
     foleyAudio.unlock();
-    window.removeEventListener('pointerdown', unlockOnce);
-    window.removeEventListener('keydown', unlockOnce);
   };
-  window.addEventListener('pointerdown', unlockOnce, { passive: true });
-  window.addEventListener('keydown', unlockOnce, { passive: true });
+  window.addEventListener('pointerdown', unlockAudio, { passive: true });
+  window.addEventListener('touchstart', unlockAudio, { passive: true });
+  window.addEventListener('keydown', unlockAudio, { passive: true });
 
   fullscreenController.init();
 

@@ -167,26 +167,51 @@ function cloneDefaultPrefs(): PersistedPrefs {
   };
 }
 
+export function sanitizeLoadout(loadout: Partial<PigLoadout> | null | undefined): PigLoadout {
+  const validMove = MOVE_SPECS.some((m) => m.id === loadout?.moveId);
+  const validItem = ITEM_SPECS.some((it) => it.id === loadout?.itemId);
+  const rawMoveTune = loadout?.moveTune;
+  const rawItemTune = loadout?.itemTune;
+  return {
+    moveId: validMove ? (loadout!.moveId as MoveId) : DEFAULT_LOADOUTS[0]!.moveId,
+    moveTune:
+      rawMoveTune === 1 || rawMoveTune === 2 || rawMoveTune === 3 || rawMoveTune === 4 || rawMoveTune === 5
+        ? rawMoveTune
+        : 3,
+    itemId: validItem ? (loadout!.itemId as ItemId) : DEFAULT_LOADOUTS[0]!.itemId,
+    itemTune:
+      rawItemTune === 1 || rawItemTune === 2 || rawItemTune === 3 || rawItemTune === 4 || rawItemTune === 5
+        ? rawItemTune
+        : 3,
+  };
+}
+
 export function ensureUnlockedLoadout(
   loadout: PigLoadout,
   lockedMoveId: MoveId | null,
   lockedItemId: ItemId | null,
 ): PigLoadout {
-  let moveId = loadout.moveId;
-  let itemId = loadout.itemId;
-  if (lockedMoveId && moveId === lockedMoveId) {
-    const idx = MOVE_SPECS.findIndex((m) => m.id === lockedMoveId);
+  const safe = sanitizeLoadout(loadout);
+  let moveId = safe.moveId;
+  let itemId = safe.itemId;
+  const validLockedMove =
+    lockedMoveId && MOVE_SPECS.some((m) => m.id === lockedMoveId) ? lockedMoveId : null;
+  const validLockedItem =
+    lockedItemId && ITEM_SPECS.some((it) => it.id === lockedItemId) ? lockedItemId : null;
+
+  if (validLockedMove && moveId === validLockedMove) {
+    const idx = MOVE_SPECS.findIndex((m) => m.id === validLockedMove);
     moveId = MOVE_SPECS[(idx + 1) % MOVE_SPECS.length]!.id;
   }
-  if (lockedItemId && itemId === lockedItemId) {
-    const idx = ITEM_SPECS.findIndex((it) => it.id === lockedItemId);
+  if (validLockedItem && itemId === validLockedItem) {
+    const idx = ITEM_SPECS.findIndex((it) => it.id === validLockedItem);
     itemId = ITEM_SPECS[(idx + 1) % ITEM_SPECS.length]!.id;
   }
   return {
     moveId,
-    moveTune: loadout.moveTune,
+    moveTune: safe.moveTune,
     itemId,
-    itemTune: loadout.itemTune,
+    itemTune: safe.itemTune,
   };
 }
 
