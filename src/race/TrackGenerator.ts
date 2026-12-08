@@ -69,9 +69,105 @@ export interface WindZoneSpawn {
   readonly strength: number;
 }
 
+export type TrackMode = 'random' | 'custom';
+export type TrackShape = 'normal' | 'steep' | 'crazy';
+export type TrackLengthOption = 6 | 10 | 15 | 20;
+export type MapPresetId = 'mud_pit' | 'sky_high' | 'low_roof' | 'hay_maze' | 'slick_run';
+
+export interface CustomTrackOptions {
+  readonly shape?: TrackShape;
+  readonly segmentCount?: TrackLengthOption;
+  readonly preserveOrder?: boolean;
+}
+
+export interface MapPresetSpec {
+  readonly id: MapPresetId;
+  readonly label: string;
+  readonly pattern: readonly TerrainZoneKind[];
+}
+
+export const ALL_MIDDLE_ZONES: readonly TerrainZoneKind[] = [
+  'rolling_hills',
+  'mud_pit',
+  'jump_ramp',
+  'cobble_hay',
+  'oil_slope',
+  'overpass',
+  'wind',
+  'stream',
+] as const;
+
+export const TRACK_LENGTH_OPTIONS: readonly TrackLengthOption[] = [6, 10, 15, 20] as const;
+export const TRACK_SHAPE_OPTIONS: readonly TrackShape[] = ['normal', 'steep', 'crazy'] as const;
+
+export const MAP_PRESETS: readonly MapPresetSpec[] = [
+  {
+    id: 'mud_pit',
+    label: 'MUD PIT',
+    pattern: ['mud_pit', 'stream', 'mud_pit', 'rolling_hills', 'mud_pit', 'stream'],
+  },
+  {
+    id: 'sky_high',
+    label: 'SKY HIGH',
+    pattern: ['jump_ramp', 'wind', 'jump_ramp', 'rolling_hills', 'jump_ramp', 'wind'],
+  },
+  {
+    id: 'low_roof',
+    label: 'LOW ROOF',
+    pattern: ['overpass', 'cobble_hay', 'overpass', 'oil_slope', 'overpass', 'cobble_hay'],
+  },
+  {
+    id: 'hay_maze',
+    label: 'HAY MAZE',
+    pattern: ['cobble_hay', 'rolling_hills', 'cobble_hay', 'mud_pit', 'cobble_hay', 'rolling_hills'],
+  },
+  {
+    id: 'slick_run',
+    label: 'SLICK RUN',
+    pattern: ['oil_slope', 'jump_ramp', 'stream', 'oil_slope', 'rolling_hills', 'jump_ramp'],
+  },
+] as const;
+
+export function buildPresetSegments(
+  presetId: MapPresetId,
+  length: TrackLengthOption,
+): TerrainZoneKind[] {
+  const spec = MAP_PRESETS.find((p) => p.id === presetId) ?? MAP_PRESETS[0]!;
+  const out: TerrainZoneKind[] = [];
+  for (let i = 0; i < length; i++) {
+    out.push(spec.pattern[i % spec.pattern.length]!);
+  }
+  return out;
+}
+
+export function buildRandomSegments(
+  seed: number,
+  length: TrackLengthOption,
+): TerrainZoneKind[] {
+  const rng = new SeededRNG(seed ^ 0x3b9aca07);
+  const picked: TerrainZoneKind[] = [];
+  if (length >= ALL_MIDDLE_ZONES.length) {
+    picked.push(...ALL_MIDDLE_ZONES);
+  }
+  while (picked.length < length) {
+    picked.push(ALL_MIDDLE_ZONES[rng.int(0, ALL_MIDDLE_ZONES.length - 1)]!);
+  }
+  const order = rng.shuffle(picked);
+  for (let i = 1; i < order.length; i++) {
+    if (order[i] === order[i - 1]) {
+      const swapIdx = (i + 2) % order.length;
+      const tmp = order[i]!;
+      order[i] = order[swapIdx]!;
+      order[swapIdx] = tmp;
+    }
+  }
+  return order;
+}
+
 export interface TrackData {
   readonly seed: number;
   readonly chaosMode: ChaosMode;
+  readonly shape: TrackShape;
   readonly sampleStep: number;
   readonly startX: number;
   readonly gateX: number;
@@ -100,7 +196,7 @@ export function getZoneShortLabel(kind: TerrainZoneKind): string | null {
     case 'cobble_hay':
       return 'HAY';
     case 'oil_slope':
-      return 'OIL';
+      return 'SLICK';
     case 'overpass':
       return 'LOW';
     case 'wind':
@@ -109,6 +205,52 @@ export function getZoneShortLabel(kind: TerrainZoneKind): string | null {
       return 'STREAM';
     default:
       return null;
+  }
+}
+
+export function getZoneHint(kind: TerrainZoneKind): string {
+  switch (kind) {
+    case 'rolling_hills':
+      return 'HILL: Steep climb and fast drop';
+    case 'mud_pit':
+      return 'MUD: Slows wheels and karts';
+    case 'jump_ramp':
+      return 'RAMP: Big jump boost';
+    case 'cobble_hay':
+      return 'HAY: Loose bales block the way';
+    case 'oil_slope':
+      return 'SLICK: Fast slide, boosts skis and karts';
+    case 'overpass':
+      return 'LOW: Blocks high jumps and gliders';
+    case 'wind':
+      return 'WIND: Pushes flyers back';
+    case 'stream':
+      return 'STREAM: Stops rockets and fire';
+    default:
+      return '';
+  }
+}
+
+export function getZoneAccentHex(kind: TerrainZoneKind): string {
+  switch (kind) {
+    case 'rolling_hills':
+      return '#759448';
+    case 'mud_pit':
+      return '#87603F';
+    case 'jump_ramp':
+      return '#D49E2A';
+    case 'cobble_hay':
+      return '#E6C26E';
+    case 'oil_slope':
+      return '#68829E';
+    case 'overpass':
+      return '#B4493E';
+    case 'wind':
+      return '#D9C098';
+    case 'stream':
+      return '#76A4BD';
+    default:
+      return '#8C5A3C';
   }
 }
 
@@ -121,15 +263,18 @@ function smoothstep(t: number): number {
 }
 
 /**
- * Generates a continuous, smooth, anti-snag side-scrolling race track (~4900–5400 world units)
- * from a numeric seed with exactly 10 ordered middle terrain segments drawn from all 8 physical
- * terrain zone types (Hills, Mud, Ramp, Hay, Oil, Overpass, Wind, Stream).
+ * Generates a continuous, smooth, anti-snag side-scrolling race track from a numeric seed.
+ * Supports variable segment lengths (6, 10, 15, 20), 3 terrain shapes (normal, steep, crazy),
+ * and custom painted segment orders across all 8 terrain zone types.
  */
 export function generateTrack(
   seed: number,
   chaosMode: ChaosMode = 'normal',
   forcedModules?: readonly TerrainZoneKind[],
+  options?: CustomTrackOptions,
 ): TrackData {
+  const shape: TrackShape = options?.shape ?? 'normal';
+  const preserveOrder = options?.preserveOrder ?? false;
   const rng = new SeededRNG(seed);
 
   const zones: TerrainZone[] = [];
@@ -187,20 +332,16 @@ export function generateTrack(
     'start_barn',
   );
 
-  // Build 10 middle terrain segments (NORMAL/WILD) or 15 segments (HYPER = 1.5x track length)
-  // drawn from all 8 physical zone archetypes so every track challenges every build!
-  const allMiddleTypes: readonly TerrainZoneKind[] = [
-    'rolling_hills',
-    'mud_pit',
-    'jump_ramp',
-    'cobble_hay',
-    'oil_slope',
-    'overpass',
-    'wind',
-    'stream',
-  ];
+  const allMiddleTypes = ALL_MIDDLE_ZONES;
 
-  const targetSegmentCount = chaosMode === 'hyper' ? 15 : 10;
+  const targetSegmentCount =
+    options?.segmentCount ??
+    (forcedModules && forcedModules.length > 0
+      ? forcedModules.length
+      : chaosMode === 'hyper'
+        ? 15
+        : 10);
+
   let middleOrder: TerrainZoneKind[];
   if (forcedModules && forcedModules.length > 0) {
     middleOrder = [...forcedModules].slice(0, targetSegmentCount);
@@ -208,32 +349,49 @@ export function generateTrack(
       middleOrder.push(allMiddleTypes[rng.int(0, allMiddleTypes.length - 1)]!);
     }
   } else {
-    const picked: TerrainZoneKind[] = [...allMiddleTypes];
+    const picked: TerrainZoneKind[] = [];
+    if (targetSegmentCount >= allMiddleTypes.length) {
+      picked.push(...allMiddleTypes);
+    }
     while (picked.length < targetSegmentCount) {
       picked.push(allMiddleTypes[rng.int(0, allMiddleTypes.length - 1)]!);
     }
     middleOrder = rng.shuffle(picked);
   }
 
-  // Avoid placing two identical zones back-to-back for lively pacing
-  for (let i = 1; i < middleOrder.length; i++) {
-    if (middleOrder[i] === middleOrder[i - 1]) {
-      const swapIdx = (i + 2) % middleOrder.length;
-      const tmp = middleOrder[i]!;
-      middleOrder[i] = middleOrder[swapIdx]!;
-      middleOrder[swapIdx] = tmp;
+  // Avoid placing two identical zones back-to-back in randomized tracks (preserve exact order in custom maps)
+  if (!preserveOrder) {
+    for (let i = 1; i < middleOrder.length; i++) {
+      if (middleOrder[i] === middleOrder[i - 1]) {
+        const swapIdx = (i + 2) % middleOrder.length;
+        const tmp = middleOrder[i]!;
+        middleOrder[i] = middleOrder[swapIdx]!;
+        middleOrder[swapIdx] = tmp;
+      }
     }
   }
 
+  // Terrain shape multipliers (normal preserves exact 9A math; steep & crazy crank drama safely)
+  const hillMult = shape === 'crazy' ? 1.55 : shape === 'steep' ? 1.28 : 1.0;
+  const pitMult = shape === 'crazy' ? 1.55 : shape === 'steep' ? 1.28 : 1.0;
+  const rampMult = shape === 'crazy' ? 1.48 : shape === 'steep' ? 1.25 : 1.0;
+  const oilMult = shape === 'crazy' ? 1.36 : shape === 'steep' ? 1.2 : 1.0;
+  const windMult = shape === 'crazy' ? 1.48 : shape === 'steep' ? 1.24 : 1.0;
+  const bumpMult = shape === 'crazy' ? 1.45 : shape === 'steep' ? 1.22 : 1.0;
+  const overpassClearance = shape === 'crazy' ? 28 : shape === 'steep' ? 30 : 33;
+  const extraHay = shape === 'crazy' ? 2 : shape === 'steep' ? 1 : 0;
+  const altPull = shape === 'normal' ? 0.28 : 0.36;
+
   for (const mod of middleOrder) {
     // Gently pull elevation back toward neutral horizon so courses never drift off-bounds
-    const altitudeCorrection = (BASE_Y - currentY) * 0.28;
+    const altitudeCorrection = (BASE_Y - currentY) * altPull;
 
     if (mod === 'rolling_hills') {
       const len = rng.int(22, 27) * SAMPLE_STEP; // 440..540
-      const amp1 = rng.range(24, 36);
-      const amp2 = rng.range(16, 28);
-      const netDrop = Math.max(-26, Math.min(26, altitudeCorrection + rng.range(-16, 16)));
+      const amp1 = rng.range(24, 36) * hillMult;
+      const amp2 = rng.range(16, 28) * hillMult;
+      const maxNet = Math.round(26 * hillMult);
+      const netDrop = Math.max(-maxNet, Math.min(maxNet, altitudeCorrection + rng.range(-16, 16) * hillMult));
       pushSegment(
         len,
         (u) => {
@@ -248,22 +406,27 @@ export function generateTrack(
       );
     } else if (mod === 'mud_pit') {
       const len = rng.int(19, 23) * SAMPLE_STEP; // 380..460
-      const depth = rng.range(15, 21);
+      const depth = rng.range(15, 21) * pitMult;
+      const edgeU = shape === 'normal' ? 0.16 : 0.19;
+      const midSpan = shape === 'normal' ? 0.68 : 0.62;
+      const endU = shape === 'normal' ? 0.84 : 0.81;
+      const wetStart = shape === 'normal' ? 0.08 : 0.095;
+      const wetEnd = shape === 'normal' ? 0.92 : 0.905;
       pushSegment(
         len,
         (u) => {
           let dy = 0;
           let surface: SurfaceKind = 'grass';
-          if (u < 0.16) {
-            dy = smoothstep(u / 0.16) * depth;
-            surface = u > 0.08 ? 'mud' : 'dirt';
-          } else if (u < 0.84) {
-            const pitU = (u - 0.16) / 0.68;
-            dy = depth + Math.sin(pitU * Math.PI * 3) * 2.4;
+          if (u < edgeU) {
+            dy = smoothstep(u / edgeU) * depth;
+            surface = u > wetStart ? 'mud' : 'dirt';
+          } else if (u < endU) {
+            const pitU = (u - edgeU) / midSpan;
+            dy = depth + Math.sin(pitU * Math.PI * 3) * (2.4 * bumpMult);
             surface = 'mud';
           } else {
-            dy = (1 - smoothstep((u - 0.84) / 0.16)) * depth;
-            surface = u < 0.92 ? 'mud' : 'dirt';
+            dy = (1 - smoothstep((u - endU) / edgeU)) * depth;
+            surface = u < wetEnd ? 'mud' : 'dirt';
           }
           return { dy, surface };
         },
@@ -271,8 +434,8 @@ export function generateTrack(
       );
     } else if (mod === 'jump_ramp') {
       const len = rng.int(21, 25) * SAMPLE_STEP; // 420..500
-      const rampHeight = rng.range(34, 44);
-      const basinDepth = rng.range(14, 20);
+      const rampHeight = rng.range(34, 44) * rampMult;
+      const basinDepth = rng.range(14, 20) * rampMult;
       const lipU = 0.42;
       const lipRelX = Math.round(len * lipU);
 
@@ -308,21 +471,26 @@ export function generateTrack(
         len,
         (u) => {
           const env = smoothstep(Math.min(1, u / 0.14)) * smoothstep(Math.min(1, (1 - u) / 0.14));
-          const bumps = Math.sin(u * Math.PI * 8) * 2.8 * env;
+          const bumps = Math.sin(u * Math.PI * 8) * (2.8 * bumpMult) * env;
           const surface: SurfaceKind = u > 0.08 && u < 0.92 ? 'cobble' : 'dirt';
           return { dy: smoothstep(u) * netSlope + bumps, surface };
         },
         'cobble_hay',
       );
 
-      // Anti-gridlock spacing: 2–3 bales in NORMAL, 3–4 in WILD/HYPER with clean gaps so bales scatter cleanly
-      const baleCount = chaosMode === 'wild' || chaosMode === 'hyper' ? rng.int(3, 4) : rng.int(2, 3);
+      // Anti-gridlock spacing: 2–3 bales in NORMAL, 3–4 in WILD/HYPER, denser in STEEP/CRAZY with clean gaps
+      const baseBales = chaosMode === 'wild' || chaosMode === 'hyper' ? rng.int(3, 4) : rng.int(2, 3);
+      const baleCount = Math.min(5, baseBales + extraHay);
       for (let b = 0; b < baleCount; b++) {
         const frac =
           baleCount === 1
             ? 0.5
-            : 0.22 + (b / (baleCount - 1)) * 0.54 + rng.range(-0.02, 0.02);
-        const bx = Math.round(seg.startX + len * Math.max(0.18, Math.min(0.82, frac)));
+            : shape === 'normal'
+              ? 0.22 + (b / (baleCount - 1)) * 0.54 + rng.range(-0.02, 0.02)
+              : 0.18 + (b / (baleCount - 1)) * 0.64 + rng.range(-0.015, 0.015);
+        const minFrac = shape === 'normal' ? 0.18 : 0.16;
+        const maxFrac = shape === 'normal' ? 0.82 : 0.84;
+        const bx = Math.round(seg.startX + len * Math.max(minFrac, Math.min(maxFrac, frac)));
         const sampleIdx = Math.max(0, Math.min(rawY.length - 1, Math.round(bx / SAMPLE_STEP)));
         const groundY = rawY[sampleIdx] ?? currentY;
         hayBales.push({
@@ -348,8 +516,8 @@ export function generateTrack(
       }
     } else if (mod === 'oil_slope') {
       const len = rng.int(22, 26) * SAMPLE_STEP; // 440..520
-      const preRise = currentY > BASE_Y - 15 ? rng.range(24, 34) : rng.range(10, 16);
-      const drop = rng.range(60, 76);
+      const preRise = (currentY > BASE_Y - 15 ? rng.range(24, 34) : rng.range(10, 16)) * oilMult;
+      const drop = rng.range(60, 76) * oilMult;
       const barrelRelX = Math.round(len * 0.23);
 
       pushSegment(
@@ -370,7 +538,7 @@ export function generateTrack(
         { propRelX: barrelRelX },
       );
     } else if (mod === 'overpass') {
-      // NEW ZONE: Low Barn Roof / Timber Beams suspended at mid-altitude.
+      // Low Barn Roof / Timber Beams suspended at mid-altitude.
       // Ground & Flap pigs speed underneath; high-flying Spring/Glider/Balloon bonk beams!
       const len = rng.int(19, 23) * SAMPLE_STEP; // 380..460
       const seg = pushSegment(
@@ -384,56 +552,62 @@ export function generateTrack(
       const roofStartX = seg.startX + 46;
       const roofEndX = seg.endX - 46;
       const roofHeight = 20;
-      const clearance = 33; // Ground pigs (16–20px) & low Flap pass cleanly; jumpers/gliders bonk!
       overpasses.push({
         id: nextOverpassId++,
         startX: roofStartX,
         endX: roofEndX,
-        bottomY: seg.startY - clearance,
+        bottomY: seg.startY - overpassClearance,
         height: roofHeight,
         groundY: seg.startY,
       });
     } else if (mod === 'wind') {
-      // NEW ZONE: Farm Windmill Headwind — upper-air gusts blow airborne flyers & gliders back!
+      // Farm Windmill Headwind — upper-air gusts blow airborne flyers & gliders back!
       const len = rng.int(20, 24) * SAMPLE_STEP; // 400..480
-      const netSlope = Math.max(-14, Math.min(14, altitudeCorrection * 0.45));
+      const maxWindSlope = shape === 'normal' ? 14 : 16;
+      const netSlope = Math.max(-maxWindSlope, Math.min(maxWindSlope, altitudeCorrection * 0.45));
       const millRelX = Math.round(len * 0.78);
       const seg = pushSegment(
         len,
         (u) => ({
-          dy: smoothstep(u) * netSlope + Math.sin(u * Math.PI * 2) * 5,
+          dy: smoothstep(u) * netSlope + Math.sin(u * Math.PI * 2) * (5 * hillMult),
           surface: 'grass',
         }),
         'wind',
         { propRelX: millRelX },
       );
+      const baseStrength = chaosMode === 'hyper' ? 1.2 : chaosMode === 'wild' ? 1.25 : 1.0;
       windZones.push({
         id: nextWindId++,
         startX: seg.startX + 20,
         endX: seg.endX - 20,
         windmillX: seg.startX + millRelX,
         groundY: seg.endY,
-        strength: chaosMode === 'hyper' ? 1.2 : chaosMode === 'wild' ? 1.25 : 1.0,
+        strength: baseStrength * windMult,
       });
     } else if (mod === 'stream') {
-      // NEW ZONE: Shallow Creek — extinguishes Flame, slows heavy Roll, forces Burrow up, boosts Skis/Flap!
+      // Shallow Creek — extinguishes Flame & Rocket, slows heavy Roll, forces Burrow up, boosts Skis/Flap!
       const len = rng.int(19, 23) * SAMPLE_STEP; // 380..460
-      const depth = rng.range(12, 16);
+      const depth = rng.range(12, 16) * pitMult;
+      const edgeU = shape === 'normal' ? 0.18 : 0.21;
+      const endU = shape === 'normal' ? 0.82 : 0.79;
+      const midSpan = shape === 'normal' ? 0.64 : 0.58;
+      const wetStart = shape === 'normal' ? 0.1 : 0.115;
+      const wetEnd = shape === 'normal' ? 0.9 : 0.885;
       pushSegment(
         len,
         (u) => {
           let dy = 0;
           let surface: SurfaceKind = 'grass';
-          if (u < 0.18) {
-            dy = smoothstep(u / 0.18) * depth;
-            surface = u > 0.1 ? 'stream' : 'dirt';
-          } else if (u < 0.82) {
-            const su = (u - 0.18) / 0.64;
-            dy = depth + Math.sin(su * Math.PI * 2) * 1.5;
+          if (u < edgeU) {
+            dy = smoothstep(u / edgeU) * depth;
+            surface = u > wetStart ? 'stream' : 'dirt';
+          } else if (u < endU) {
+            const su = (u - edgeU) / midSpan;
+            dy = depth + Math.sin(su * Math.PI * 2) * (1.5 * bumpMult);
             surface = 'stream';
           } else {
-            dy = (1 - smoothstep((u - 0.82) / 0.18)) * depth;
-            surface = u < 0.9 ? 'stream' : 'dirt';
+            dy = (1 - smoothstep((u - endU) / edgeU)) * depth;
+            surface = u < wetEnd ? 'stream' : 'dirt';
           }
           return { dy, surface };
         },
@@ -463,6 +637,19 @@ export function generateTrack(
     const nearLip = rampLips.some((lx) => Math.abs(x - lx) <= SAMPLE_STEP * 2);
     if (nearLip) continue;
     smoothedY[i] = rawY[i - 1]! * 0.2 + rawY[i]! * 0.6 + rawY[i + 1]! * 0.2;
+  }
+
+  // On STEEP & CRAZY tracks, enforce continuous climb-safe max upward step (no vertical brick-wall cliffs!)
+  if (shape !== 'normal') {
+    const maxClimbStep = shape === 'crazy' ? 12.5 : 10.5;
+    for (let i = 1; i < smoothedY.length; i++) {
+      const prev = smoothedY[i - 1]!;
+      const cur = smoothedY[i]!;
+      // Negative dy means climbing upward in screen Y
+      if (prev - cur > maxClimbStep) {
+        smoothedY[i] = prev - maxClimbStep;
+      }
+    }
   }
 
   // Assemble final TrackSamples with exact slope angles
@@ -497,7 +684,8 @@ export function generateTrack(
   const seatedOverpasses: OverpassSpawn[] = overpasses.map((op) => {
     const midX = (op.startX + op.endX) * 0.5;
     const gy = sampleHeightAt(samples, SAMPLE_STEP, midX);
-    return { ...op, groundY: gy, bottomY: gy - 33 };
+    const clearance = Math.max(28, op.groundY - op.bottomY);
+    return { ...op, groundY: gy, bottomY: gy - clearance };
   });
   const seatedWindZones: WindZoneSpawn[] = windZones.map((wz) => {
     const gy = sampleHeightAt(samples, SAMPLE_STEP, wz.windmillX);
@@ -509,6 +697,7 @@ export function generateTrack(
   return {
     seed,
     chaosMode,
+    shape,
     sampleStep: SAMPLE_STEP,
     startX: 165,
     gateX: 248,

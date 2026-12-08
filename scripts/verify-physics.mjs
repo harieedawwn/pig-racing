@@ -6,7 +6,14 @@ import {
 } from '../src/race/loadouts.ts';
 import { SeededRNG } from '../src/race/prng.ts';
 import { RaceSimulation } from '../src/race/RaceSimulation.ts';
-import { sampleHeightAt } from '../src/race/TrackGenerator.ts';
+import {
+  buildPresetSegments,
+  getZoneShortLabel,
+  MAP_PRESETS,
+  sampleHeightAt,
+  TRACK_LENGTH_OPTIONS,
+  TRACK_SHAPE_OPTIONS,
+} from '../src/race/TrackGenerator.ts';
 
 const SEEDS = [
   101, 202, 303, 404, 505, 606, 707, 808, 909, 1001,
@@ -469,6 +476,118 @@ assert.ok(totalCounters.bombDrops > 0 && totalCounters.bombBlasts > 0, 'Expected
 assert.ok(totalCounters.lassoYanks > 0, 'Expected Lasso yanks to activate!');
 assert.ok(totalCounters.swapTriggers > 0, 'Expected Swap spatial trades to activate!');
 
+// ---------------------------------------------------------------------------
+// 6) Milestone 9B — Custom Lengths (6/10/15/20), Shapes (NORMAL/STEEP/CRAZY) & 5 Presets Audit
+// ---------------------------------------------------------------------------
+assert.equal(getZoneShortLabel('oil_slope'), 'SLICK', 'Expected oil_slope short label to be SLICK');
+
+console.log('\nCustom & Wild Track Audit (4 lengths x 3 shapes + 5 presets):');
+
+const customTestCases = [];
+// Cover all 4 lengths x all 3 shapes
+for (let li = 0; li < TRACK_LENGTH_OPTIONS.length; li++) {
+  const length = TRACK_LENGTH_OPTIONS[li];
+  for (let si = 0; si < TRACK_SHAPE_OPTIONS.length; si++) {
+    const shape = TRACK_SHAPE_OPTIONS[si];
+    const preset = MAP_PRESETS[(li * 3 + si) % MAP_PRESETS.length];
+    customTestCases.push({
+      label: `len=${length} shape=${shape} preset=${preset.label}`,
+      length,
+      shape,
+      segments: buildPresetSegments(preset.id, length),
+      seed: 8000 + li * 100 + si * 17,
+    });
+  }
+}
+// Explicitly verify all 5 presets on CRAZY shape at 10 segments
+for (let pi = 0; pi < MAP_PRESETS.length; pi++) {
+  const preset = MAP_PRESETS[pi];
+  customTestCases.push({
+    label: `CRAZY preset=${preset.label} (10 segs)`,
+    length: 10,
+    shape: 'crazy',
+    segments: buildPresetSegments(preset.id, 10),
+    seed: 9500 + pi * 31,
+  });
+}
+
+let customPassed = 0;
+for (let ci = 0; ci < customTestCases.length; ci++) {
+  const tc = customTestCases[ci];
+  const racers = makeSeededRacers(tc.seed, ci + 20);
+  const cSim = new RaceSimulation({
+    seed: tc.seed,
+    racers,
+    chaosMode: 'normal',
+    forcedModules: tc.segments,
+    trackShape: tc.shape,
+    segmentCount: tc.length,
+    preserveModuleOrder: true,
+    waitForAllFinish: true,
+  });
+
+  // Verify exact segment count & order preservation
+  assert.equal(
+    cSim.track.zones.length,
+    tc.length + 2,
+    `${tc.label}: expected ${tc.length + 2} zones, got ${cSim.track.zones.length}`,
+  );
+  for (let z = 0; z < tc.length; z++) {
+    assert.equal(
+      cSim.track.zones[z + 1].kind,
+      tc.segments[z],
+      `${tc.label}: segment ${z + 1} order mismatch`,
+    );
+  }
+
+  // Scale max sim seconds proportionally for 20-segment tracks
+  const maxCustomSec = Math.max(68, Math.round(tc.length * 6.5));
+  const maxCustomTicks = maxCustomSec * TICKS_PER_SECOND;
+  for (let tick = 0; tick < maxCustomTicks; tick++) {
+    cSim.stepFixed();
+    for (const pig of cSim.pigs) {
+      const { x, y } = pig.body.position;
+      const { x: vx, y: vy } = pig.body.velocity;
+      assert.ok(
+        Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(vx) && Number.isFinite(vy),
+        `${tc.label} tick ${tick}: NaN/Infinity on ${pig.name}`,
+      );
+      assert.ok(
+        Math.abs(vx) < 25 && Math.abs(vy) < 25,
+        `${tc.label} tick ${tick}: Explosion velocity (${vx.toFixed(1)}, ${vy.toFixed(1)}) on ${pig.name}`,
+      );
+      const groundY = sampleHeightAt(cSim.track.samples, cSim.track.sampleStep, x);
+      assert.ok(
+        y < groundY + 28,
+        `${tc.label} tick ${tick}: Pig ${pig.name} clipped into ground (y=${y.toFixed(1)}, groundY=${groundY.toFixed(1)})`,
+      );
+      assert.ok(
+        y > cSim.track.minY - 600 && y < cSim.track.maxY + 450,
+        `${tc.label} tick ${tick}: Pig ${pig.name} escaped bounds (y=${y.toFixed(1)})`,
+      );
+    }
+    if (cSim.phase === 'finished') break;
+  }
+
+  assert.equal(
+    cSim.phase,
+    'finished',
+    `${tc.label}: did not finish within ${maxCustomSec}s! Progress: ${cSim.pigs
+      .map((p) => `${p.loadout.moveId}+${p.loadout.itemId}=${Math.min(99, Math.floor(cSim.getPigProgress(p) * 100))}%`)
+      .join(', ')}`,
+  );
+  for (const res of cSim.results) {
+    assert.ok(res.finishedNaturally && res.finishTimeSec !== null, `${tc.label}: ${res.moveId}+${res.itemId} DNF`);
+  }
+  const win = cSim.results[0];
+  const last = cSim.results[cSim.results.length - 1];
+  console.log(
+    `  PASS [${tc.label.padEnd(36, ' ')}]: 1st=${win.moveId}+${win.itemId}(${win.finishTimeSec.toFixed(1)}s) .. 4th=${last.moveId}+${last.itemId}(${last.finishTimeSec.toFixed(1)}s)`,
+  );
+  customPassed += 1;
+  cSim.destroy();
+}
+
 console.log(
-  '\nPASS: All Milestone 9A checks passed (30 seeded races, 9 Moves x 14 Items, zero Horn, Blink/Kart/Slime balance, smart start pass-through, 15-segment HYPER mode, DNF <= 99%, and determinism)!',
+  `\nPASS: All Milestone 9B checks passed (30 seeded mixed races, ${customPassed} custom/steep/crazy/preset races across 6/10/15/20 segments, SLICK label, zero NaN/explosions/wedging, and determinism)!`,
 );

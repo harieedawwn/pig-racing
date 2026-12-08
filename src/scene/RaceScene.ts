@@ -26,7 +26,12 @@ import {
   type RacePhase,
   type RaceResultEntry,
 } from '../race/RaceSimulation';
-import { sampleHeightAt } from '../race/TrackGenerator';
+import {
+  sampleHeightAt,
+  type TerrainZoneKind,
+  type TrackLengthOption,
+  type TrackShape,
+} from '../race/TrackGenerator';
 
 export interface RaceHudPigSnapshot {
   readonly index: number;
@@ -99,6 +104,10 @@ export interface RaceSceneOptions {
   readonly seed: number;
   readonly racers: readonly RacerConfig[];
   readonly chaosMode: ChaosMode;
+  readonly forcedModules?: readonly TerrainZoneKind[];
+  readonly trackShape?: TrackShape;
+  readonly segmentCount?: TrackLengthOption;
+  readonly preserveModuleOrder?: boolean;
   readonly onHudUpdate: (snapshot: RaceHudSnapshot) => void;
 }
 
@@ -166,6 +175,10 @@ export class RaceScene {
       seed: options.seed,
       racers: options.racers,
       chaosMode: options.chaosMode,
+      forcedModules: options.forcedModules,
+      trackShape: options.trackShape,
+      segmentCount: options.segmentCount,
+      preserveModuleOrder: options.preserveModuleOrder,
     });
     this.camera = new RaceCamera(this.sim.track);
   }

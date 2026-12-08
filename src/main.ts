@@ -10,6 +10,7 @@ import {
   savePrefs,
   toRacerConfigs,
   type CupRacerState,
+  type CustomMapPrefs,
   type GameSettings,
   type PersistedPrefs,
 } from './game/matchState';
@@ -193,9 +194,21 @@ class SwineSpeedwayApp {
     );
   }
 
+  private buildActiveTrack(seed: number): TrackData {
+    const cm = this.prefs.customMap;
+    if (cm.mode === 'custom') {
+      return generateTrack(seed, this.prefs.settings.chaosMode, cm.segments, {
+        shape: cm.shape,
+        segmentCount: cm.length,
+        preserveOrder: true,
+      });
+    }
+    return generateTrack(seed, this.prefs.settings.chaosMode);
+  }
+
   private prepareHeatTrack(seed: number): void {
     this.currentSeed = seed;
-    this.currentTrack = generateTrack(seed, this.prefs.settings.chaosMode);
+    this.currentTrack = this.buildActiveTrack(seed);
     const useCooldown = this.isCooldownActiveForCurrentHeat();
     for (const racer of this.roster) {
       if (!racer.isHuman && racer.botStyle) {
@@ -310,6 +323,7 @@ class SwineSpeedwayApp {
       this.heatIndex,
       this.prefs.settings.heatsTotal,
       this.roster,
+      this.prefs.customMap,
       {
         onBack: () => {
           if (this.heatIndex === 1) {
@@ -321,6 +335,19 @@ class SwineSpeedwayApp {
         onBuild: () => {
           this.buildingHumanCursor = 0;
           this.advanceBuildTurn();
+        },
+        onRerollRandom: () => {
+          this.prepareHeatTrack(this.pickNextSeed());
+          return this.currentTrack!;
+        },
+        onUpdateCustomMap: (next: CustomMapPrefs) => {
+          this.prefs = {
+            ...this.prefs,
+            customMap: { ...next, segments: [...next.segments] },
+          };
+          savePrefs(this.prefs);
+          this.currentTrack = this.buildActiveTrack(this.currentSeed);
+          return this.currentTrack;
         },
       },
     );
@@ -492,10 +519,20 @@ class SwineSpeedwayApp {
     this.raceHudRef = hud;
     this.activeUI = hud;
 
+    const cm = this.prefs.customMap;
+    const isCustomMap = cm.mode === 'custom';
     const scene = new RaceScene(this.stageHost, {
       seed,
       racers: toRacerConfigs(this.roster),
       chaosMode: this.prefs.settings.chaosMode,
+      ...(isCustomMap
+        ? {
+            forcedModules: cm.segments,
+            trackShape: cm.shape,
+            segmentCount: cm.length,
+            preserveModuleOrder: true,
+          }
+        : {}),
       onHudUpdate: (snapshot) => {
         if (seq === this.transitionSeq) {
           hud.update(snapshot);

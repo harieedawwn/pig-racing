@@ -11,6 +11,13 @@ import {
   type PigLoadout,
   type RacerConfig,
 } from '../race/loadouts';
+import {
+  ALL_MIDDLE_ZONES,
+  type TerrainZoneKind,
+  type TrackLengthOption,
+  type TrackMode,
+  type TrackShape,
+} from '../race/TrackGenerator';
 import type { PlayerCount } from '../ui/SignpostUI';
 
 export type HeatCountOption = 1 | 3 | 5;
@@ -22,9 +29,17 @@ export interface GameSettings {
   cooldownEnabled: boolean;
 }
 
+export interface CustomMapPrefs {
+  mode: TrackMode;
+  length: TrackLengthOption;
+  shape: TrackShape;
+  segments: TerrainZoneKind[];
+}
+
 export interface PersistedPrefs {
   playerNames: [string, string, string, string];
   settings: GameSettings;
+  customMap: CustomMapPrefs;
 }
 
 export interface CupRacerStats {
@@ -80,6 +95,19 @@ export const HEAT_POINTS_BY_PLACE: readonly number[] = [4, 3, 2, 1] as const;
 
 const PREFS_STORAGE_KEY = 'swine_speedway_prefs_v1';
 
+const DEFAULT_CUSTOM_SEGMENTS: readonly TerrainZoneKind[] = [
+  'rolling_hills',
+  'mud_pit',
+  'jump_ramp',
+  'cobble_hay',
+  'oil_slope',
+  'overpass',
+  'wind',
+  'stream',
+  'jump_ramp',
+  'rolling_hills',
+];
+
 const DEFAULT_PREFS: PersistedPrefs = {
   playerNames: ['BOAR', 'RUNT', 'SNORT', 'MUD'],
   settings: {
@@ -87,6 +115,12 @@ const DEFAULT_PREFS: PersistedPrefs = {
     fillBots: true,
     chaosMode: 'normal',
     cooldownEnabled: true,
+  },
+  customMap: {
+    mode: 'random',
+    length: 10,
+    shape: 'normal',
+    segments: [...DEFAULT_CUSTOM_SEGMENTS],
   },
 };
 
@@ -116,6 +150,28 @@ export function rollRandomFarmName(excludeNames: readonly string[]): string {
   return source[Math.floor(Math.random() * source.length)]!;
 }
 
+export function sanitizeCustomMap(raw: Partial<CustomMapPrefs> | null | undefined): CustomMapPrefs {
+  const mode: TrackMode = raw?.mode === 'custom' ? 'custom' : 'random';
+  const length: TrackLengthOption =
+    raw?.length === 6 || raw?.length === 10 || raw?.length === 15 || raw?.length === 20
+      ? raw.length
+      : 10;
+  const shape: TrackShape =
+    raw?.shape === 'steep' || raw?.shape === 'crazy' ? raw.shape : 'normal';
+  const validSet = new Set<string>(ALL_MIDDLE_ZONES);
+  const rawSegs = Array.isArray(raw?.segments) ? raw.segments : [];
+  const segments: TerrainZoneKind[] = [];
+  for (let i = 0; i < length; i++) {
+    const candidate = rawSegs[i];
+    if (typeof candidate === 'string' && validSet.has(candidate)) {
+      segments.push(candidate as TerrainZoneKind);
+    } else {
+      segments.push(DEFAULT_CUSTOM_SEGMENTS[i % DEFAULT_CUSTOM_SEGMENTS.length]!);
+    }
+  }
+  return { mode, length, shape, segments };
+}
+
 export function loadPrefs(): PersistedPrefs {
   try {
     const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
@@ -138,10 +194,12 @@ export function loadPrefs(): PersistedPrefs {
       rawChaos === 'hyper' ? 'hyper' : rawChaos === 'wild' ? 'wild' : 'normal';
     const cooldownEnabled =
       typeof s?.cooldownEnabled === 'boolean' ? s.cooldownEnabled : true;
+    const customMap = sanitizeCustomMap(parsed.customMap);
 
     return {
       playerNames,
       settings: { heatsTotal, fillBots, chaosMode, cooldownEnabled },
+      customMap,
     };
   } catch {
     return cloneDefaultPrefs();
@@ -166,6 +224,10 @@ function cloneDefaultPrefs(): PersistedPrefs {
   return {
     playerNames: [...DEFAULT_PREFS.playerNames] as [string, string, string, string],
     settings: { ...DEFAULT_PREFS.settings },
+    customMap: {
+      ...DEFAULT_PREFS.customMap,
+      segments: [...DEFAULT_PREFS.customMap.segments],
+    },
   };
 }
 

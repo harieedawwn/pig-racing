@@ -16,6 +16,8 @@ import {
   type SurfaceKind,
   type TerrainZoneKind,
   type TrackData,
+  type TrackLengthOption,
+  type TrackShape,
 } from './TrackGenerator.ts';
 
 export type RacePhase = 'countdown' | 'racing' | 'finished';
@@ -302,6 +304,9 @@ export interface RaceSimOptions {
   readonly chaosMode?: ChaosMode;
   readonly waitForAllFinish?: boolean;
   readonly forcedModules?: readonly TerrainZoneKind[];
+  readonly trackShape?: TrackShape;
+  readonly segmentCount?: TrackLengthOption;
+  readonly preserveModuleOrder?: boolean;
 }
 
 const COUNTDOWN_BEAT_TIMES = [0.0, 0.58, 1.16] as const;
@@ -425,7 +430,18 @@ export class RaceSimulation {
   constructor(options: RaceSimOptions) {
     this.chaosMode = options.chaosMode ?? 'normal';
     this.waitForAllFinish = options.waitForAllFinish ?? false;
-    this.track = generateTrack(options.seed, this.chaosMode, options.forcedModules);
+    this.track = generateTrack(
+      options.seed,
+      this.chaosMode,
+      options.forcedModules,
+      options.trackShape || options.segmentCount || options.preserveModuleOrder
+        ? {
+            shape: options.trackShape,
+            segmentCount: options.segmentCount,
+            preserveOrder: options.preserveModuleOrder,
+          }
+        : undefined,
+    );
     this.rng = new SeededRNG(options.seed ^ 0x51a7c3);
     this.physics = new FixedPhysicsWorld();
     this.physics.engine.gravity.y = 1.12;
@@ -3141,9 +3157,15 @@ export class RaceSimulation {
       this.allFinishSec !== null &&
       this.raceElapsedSec - this.allFinishSec >= POST_ALL_FINISH_DELAY_SEC;
 
+    const middleSegmentCount = Math.max(6, this.track.zones.length - 2);
+    const scaledWrapSec = Math.max(
+      POST_FIRST_FINISH_WRAP_SEC,
+      POST_FIRST_FINISH_WRAP_SEC * (middleSegmentCount / 10),
+    );
+
     const doneAfterTimeout =
       this.firstFinishSec !== null &&
-      this.raceElapsedSec - this.firstFinishSec >= POST_FIRST_FINISH_WRAP_SEC;
+      this.raceElapsedSec - this.firstFinishSec >= scaledWrapSec;
 
     if (doneAfterAll || doneAfterTimeout) {
       this.finalizeRace();

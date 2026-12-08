@@ -14,7 +14,12 @@ import {
   type PigLoadout,
   type TuneLevel,
 } from '../race/loadouts';
-import { getZoneShortLabel, type TrackData } from '../race/TrackGenerator';
+import {
+  getZoneAccentHex,
+  getZoneHint,
+  getZoneShortLabel,
+  type TrackData,
+} from '../race/TrackGenerator';
 import {
   getItemIconId,
   getMoveIconId,
@@ -209,25 +214,30 @@ export class BuildBarnUI {
     const orderedZones = this.track.zones.filter((z) => getZoneIconId(z.kind) !== null);
     const activeIdx = Math.max(0, Math.min(orderedZones.length - 1, this.inspectedSegIdx));
     const activeZone = orderedZones[activeIdx];
-    const activeLabel = activeZone ? getZoneShortLabel(activeZone.kind) ?? '' : '';
+    const activeHint = activeZone ? getZoneHint(activeZone.kind) : '';
 
     const segsHtml = orderedZones
       .map((zone, idx) => {
         const iconId = getZoneIconId(zone.kind)!;
         const shortLabel = getZoneShortLabel(zone.kind) ?? '';
+        const hint = getZoneHint(zone.kind);
+        const accentHex = getZoneAccentHex(zone.kind);
         const selected = idx === activeIdx;
         return `
           <div
             class="track-seg${selected ? ' is-active' : ''}"
             role="button"
             tabindex="0"
+            style="--seg-accent: ${accentHex};"
             data-seg-idx="${idx}"
             data-seg-label="${shortLabel}"
-            title="${idx + 1}: ${shortLabel}"
+            data-seg-hint="${hint}"
+            title="${idx + 1}. ${hint}"
             aria-label="Segment ${idx + 1} ${shortLabel}"
           >
             <span class="track-seg-num">${idx + 1}</span>
             ${renderBarnIconSvg(iconId, 16)}
+            <span class="track-seg-label">${shortLabel}</span>
           </div>
         `;
       })
@@ -235,9 +245,11 @@ export class BuildBarnUI {
 
     return `
       <div class="barn-track-strip" aria-label="${orderedZones.length}-Segment Track Map">
-        <div class="barn-track-segs" style="--seg-count: ${orderedZones.length};">${segsHtml}</div>
+        <div class="barn-track-segs-scroll">
+          <div class="barn-track-segs" style="--seg-count: ${orderedZones.length};">${segsHtml}</div>
+        </div>
         <div class="barn-track-callout" id="barn-seg-callout">
-          ${activeZone ? `${activeIdx + 1}:${activeLabel}` : ''}
+          ${activeZone ? `#${activeIdx + 1} ${activeHint}` : ''}
         </div>
       </div>
     `;
@@ -523,17 +535,17 @@ export class BuildBarnUI {
   }
 
   private bindEvents(): void {
-    // 10-segment pinned track mini-map hover/tap inspection
+    // Pinned track mini-map hover/tap inspection
     this.root.querySelectorAll<HTMLElement>('[data-seg-idx]').forEach((seg) => {
       const selectSeg = (): void => {
         const idx = Number(seg.dataset.segIdx);
-        const label = seg.dataset.segLabel ?? '';
+        const hint = seg.dataset.segHint ?? seg.dataset.segLabel ?? '';
         this.inspectedSegIdx = idx;
         this.root.querySelectorAll<HTMLElement>('[data-seg-idx]').forEach((el) => {
           el.classList.toggle('is-active', Number(el.dataset.segIdx) === idx);
         });
         this.root.querySelectorAll<HTMLElement>('.barn-track-callout').forEach((c) => {
-          c.textContent = `${idx + 1}:${label}`;
+          c.textContent = `#${idx + 1} ${hint}`;
         });
       };
       seg.addEventListener('pointerenter', selectSeg);

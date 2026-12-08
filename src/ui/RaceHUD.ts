@@ -630,7 +630,7 @@ export class RaceHUD {
           </div>
 
           <div class="podium-tie-rule${hasPointTie ? ' is-active' : ''}">
-            TIE-BREAK: 1. PTS &gt; 2. 1ST WINS &gt; 3. FAST TIME
+            TIE-BREAK: 1. PTS &gt; 2. WINS &gt; 3. TIME
           </div>
 
           <div class="results-actions">

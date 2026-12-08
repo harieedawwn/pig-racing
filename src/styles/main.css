@@ -1446,10 +1446,80 @@ body {
   image-rendering: pixelated;
 }
 
-/* ---- TRACK SCOUT SCREEN ---- */
+/* ---- TRACK SCOUT SCREEN & CUSTOM MAP BUILDER ---- */
 .wood-board--scout {
-  width: min(760px, 100%);
-  padding: 20px 20px 18px;
+  width: min(820px, 100%);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  padding: 16px 18px 16px;
+}
+
+.screen-header--scout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+}
+
+.scout-title-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scout-mode-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.scout-mode-btn,
+.scout-reroll-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 5px 12px;
+  border: 3px solid var(--outline);
+  border-radius: 0;
+  background-color: var(--wood-dark);
+  color: var(--cream-mid);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  box-shadow:
+    inset 0 2px 0 var(--wood-mid),
+    2px 2px 0 var(--outline);
+  cursor: pointer;
+}
+
+.scout-mode-btn.is-selected {
+  background-color: #9e6642;
+  color: var(--cream-light);
+  border-color: var(--boot-yellow);
+  box-shadow:
+    0 0 0 2px var(--outline),
+    inset 0 2px 0 #c48858;
+}
+
+.scout-reroll-btn {
+  background-color: var(--grass-light);
+  color: var(--cream-light);
+  box-shadow:
+    inset 0 2px 0 #759448,
+    inset 0 -2px 0 var(--grass-dark),
+    2px 2px 0 var(--outline);
+}
+
+.scout-mode-btn:active,
+.scout-reroll-btn:active {
+  transform: translate(1px, 1px);
 }
 
 .scout-strip-frame {
@@ -1460,17 +1530,16 @@ body {
   box-shadow:
     inset 0 3px 0 #26160e,
     4px 4px 0 var(--outline);
-  padding-top: 26px;
+  padding-top: 28px;
   overflow: hidden;
 }
 
 .scout-zone-pins {
   position: absolute;
-  top: 4px;
+  top: 2px;
   left: 0;
   right: 0;
-  height: 22px;
-  pointer-events: none;
+  height: 24px;
 }
 
 .scout-zone-pin {
@@ -1480,26 +1549,70 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  gap: 2px;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 3px;
   background-color: var(--wood-dark);
   border: 2px solid var(--outline);
+  border-top: 3px solid var(--seg-accent, var(--wood-light));
+  color: var(--cream-light);
+  font-family: inherit;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.scout-zone-pin.is-compact {
+  min-width: 16px;
+  padding: 0 2px;
+  font-size: 8px;
+}
+
+.scout-zone-pin.is-active,
+.scout-zone-pin:hover {
+  background-color: #9e6642;
+  border-color: var(--boot-yellow);
+  color: var(--boot-yellow);
+  z-index: 4;
+}
+
+.scout-pin-num {
+  line-height: 1;
 }
 
 .scout-elevation-canvas {
   display: block;
   width: 100%;
-  height: 128px;
+  height: 118px;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
+  cursor: pointer;
+}
+
+.scout-info-strip {
+  margin-top: 8px;
+  padding: 6px 10px;
+  background-color: #2f1c12;
+  border: 3px solid var(--outline);
+  box-shadow: inset 0 2px 0 #1f120b;
+  text-align: center;
+}
+
+.scout-info-text {
+  color: var(--cream-light);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
 }
 
 .scout-legend {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
-  margin-top: 12px;
+  gap: 7px;
+  margin-top: 10px;
 }
 
 .scout-legend-chip {
@@ -1509,7 +1622,13 @@ body {
   padding: 5px 9px;
   background-color: var(--wood-dark);
   border: 2px solid var(--outline);
+  border-top: 3px solid var(--seg-accent, var(--wood-light));
   box-shadow: 2px 2px 0 var(--outline);
+  cursor: pointer;
+}
+
+.scout-legend-chip:hover {
+  background-color: var(--wood-light);
 }
 
 .scout-legend-chip svg {
@@ -1517,12 +1636,201 @@ body {
   image-rendering: pixelated;
 }
 
+/* Custom Map Builder Panel inside TrackScoutUI */
+.custom-builder {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  background-color: var(--wood-dark);
+  border: 3px solid var(--outline);
+  box-shadow: inset 0 2px 0 var(--wood-deep);
+}
+
+.builder-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.builder-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.builder-group-lbl {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: var(--cream-mid);
+}
+
+.builder-pill-row {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.builder-mini-btn,
+.builder-preset-btn,
+.builder-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 3px 8px;
+  border: 2px solid var(--outline);
+  border-radius: 0;
+  background-color: var(--wood-deep);
+  color: var(--cream-mid);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  box-shadow: 2px 2px 0 var(--outline);
+  cursor: pointer;
+}
+
+.builder-mini-btn.is-selected {
+  background-color: #9e6642;
+  color: var(--cream-light);
+  border-color: var(--boot-yellow);
+}
+
+.builder-mini-btn.is-crazy.is-selected {
+  background-color: var(--barn-red);
+  color: var(--boot-yellow);
+  border-color: var(--boot-yellow);
+}
+
+.builder-presets-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.builder-preset-btn {
+  flex: 1 1 auto;
+  background-color: var(--wood-mid);
+  color: var(--cream-light);
+  font-size: 10px;
+  padding: 3px 7px;
+}
+
+.builder-preset-btn:hover {
+  background-color: var(--wood-light);
+}
+
+.builder-brush-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.brush-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 3px 6px;
+  background-color: var(--wood-deep);
+  border: 2px solid var(--outline);
+  border-top: 3px solid var(--seg-accent, var(--wood-light));
+  color: var(--cream-light);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  cursor: pointer;
+}
+
+.brush-btn.is-selected {
+  background-color: #9e6642;
+  border-color: var(--boot-yellow);
+  color: var(--boot-yellow);
+  box-shadow: 0 0 0 1px var(--outline);
+}
+
+.builder-action-btn {
+  background-color: var(--barn-red);
+  color: var(--cream-light);
+  font-size: 10px;
+  padding: 3px 8px;
+}
+
+.builder-action-btn:hover {
+  background-color: var(--barn-red-light);
+}
+
+.custom-seg-grid-scroll {
+  width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-bottom: 3px;
+}
+
+.custom-seg-grid {
+  display: flex;
+  gap: 3px;
+  min-width: 100%;
+  touch-action: none;
+}
+
+.custom-seg-tile {
+  flex: 1 0 42px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: 3px 2px;
+  background-color: var(--wood-deep);
+  border: 2px solid var(--outline);
+  border-top: 3px solid var(--seg-accent, var(--wood-light));
+  color: var(--cream-light);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.custom-seg-tile.is-active,
+.custom-seg-tile:hover {
+  background-color: #9e6642;
+  border-color: var(--boot-yellow);
+}
+
+.custom-seg-num {
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--cream-mid);
+}
+
+.custom-seg-tile.is-active .custom-seg-num {
+  color: var(--boot-yellow);
+}
+
+.custom-seg-lbl {
+  font-size: 8px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.3px;
+  color: var(--cream-light);
+  white-space: nowrap;
+}
+
 .scout-standings {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .standing-pill {
@@ -1794,34 +2102,42 @@ body {
   display: block;
 }
 
-/* Pinned 10-Segment Ordered Track Mini-Map */
+/* Pinned Ordered Track Mini-Map (6, 10, 15, or 20 segments with inline labels & terrain accents) */
 .barn-track-strip {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 5px 6px;
   background-color: var(--wood-deep);
   border: 3px solid var(--outline);
   box-shadow: inset 0 2px 0 #26160e;
 }
 
+.barn-track-segs-scroll {
+  width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-bottom: 2px;
+}
+
 .barn-track-segs {
-  display: grid;
-  grid-template-columns: repeat(var(--seg-count, 10), minmax(0, 1fr));
+  display: flex;
   gap: 3px;
-  flex: 1 1 auto;
-  min-width: 0;
+  min-width: 100%;
 }
 
 .track-seg {
+  flex: 1 0 42px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 1px;
-  padding: 2px 1px;
+  padding: 2px 2px 3px;
   background-color: var(--wood-dark);
   border: 2px solid var(--outline);
+  border-top: 3px solid var(--seg-accent, var(--wood-light));
   cursor: pointer;
 }
 
@@ -1832,7 +2148,7 @@ body {
 }
 
 .track-seg-num {
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: 800;
   line-height: 1;
   color: var(--cream-mid);
@@ -1842,18 +2158,28 @@ body {
   color: var(--boot-yellow);
 }
 
+.track-seg-label {
+  font-size: 7.5px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.3px;
+  color: var(--cream-light);
+  white-space: nowrap;
+}
+
 .barn-track-callout {
-  flex: 0 0 auto;
-  min-width: 72px;
+  width: 100%;
   text-align: center;
-  padding: 4px 6px;
-  background-color: var(--wood-dark);
+  padding: 3px 6px;
+  background-color: #2f1c12;
   border: 2px solid var(--outline);
   color: var(--boot-yellow);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
-  letter-spacing: 1px;
+  letter-spacing: 0.4px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .barn-lock-desktop {
@@ -2383,12 +2709,27 @@ body {
   }
 
   .scout-elevation-canvas {
-    height: 88px;
+    height: 78px;
+  }
+
+  .scout-info-strip {
+    margin-top: 5px;
+    padding: 4px 8px;
+  }
+
+  .scout-info-text {
+    font-size: 11px;
+  }
+
+  .custom-builder {
+    margin-top: 5px;
+    padding: 6px 8px;
+    gap: 5px;
   }
 
   .scout-legend {
-    margin-top: 8px;
-    gap: 6px;
+    margin-top: 6px;
+    gap: 5px;
   }
 
   .wood-board--curtain-blinder {
@@ -2452,8 +2793,13 @@ body {
   }
 
   .barn-track-strip {
-    padding: 3px 6px;
-    gap: 6px;
+    padding: 3px 5px;
+    gap: 3px;
+  }
+
+  .track-seg {
+    flex: 1 0 38px;
+    padding: 2px 1px;
   }
 
   .track-seg-num {
@@ -2559,12 +2905,42 @@ body {
   }
 
   .wood-board--scout {
-    width: min(362px, 100%);
-    padding: 16px 12px;
+    width: min(366px, 100%);
+    padding: 12px 10px;
+  }
+
+  .screen-header--scout {
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .scout-mode-btn,
+  .scout-reroll-btn {
+    min-height: 34px;
+    padding: 4px 10px;
+    font-size: 11px;
   }
 
   .scout-elevation-canvas {
-    height: 100px;
+    height: 92px;
+  }
+
+  .scout-info-text {
+    font-size: 11px;
+  }
+
+  .custom-builder {
+    padding: 6px 6px;
+    gap: 6px;
+  }
+
+  .brush-btn {
+    padding: 3px 5px;
+    font-size: 9px;
+  }
+
+  .custom-seg-tile {
+    flex: 0 0 42px;
   }
 
   .roster-chip-btn {
@@ -2572,7 +2948,7 @@ body {
     min-width: 52px;
   }
 
-  /* Portrait Build Barn: Compact Upper Pig Preview + Pinned 10-Seg Strip + Lower Thumb Workbench */
+  /* Portrait Build Barn: Compact Upper Pig Preview + Pinned Seg Strip + Lower Thumb Workbench */
   .wood-overlay--barn {
     padding:
       max(8px, env(safe-area-inset-top))
@@ -2614,6 +2990,10 @@ body {
     align-items: stretch;
     gap: 4px;
     padding: 4px 5px;
+  }
+
+  .track-seg {
+    flex: 0 0 42px;
   }
 
   .barn-track-callout {
