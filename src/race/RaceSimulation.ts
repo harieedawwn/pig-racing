@@ -313,13 +313,14 @@ const COUNTDOWN_BEAT_TIMES = [0.0, 0.58, 1.16] as const;
 const GATE_OPEN_TIME_SEC = 1.72;
 const POST_FIRST_FINISH_WRAP_SEC = 5.5;
 const POST_ALL_FINISH_DELAY_SEC = 0.75;
+const GHOST_START_SEC = 3.5;
+const GHOST_OVERLAP_BIAS_SEC = 5.5;
 
-const CAT_TERRAIN = 0x0001;
-const CAT_PIG = 0x0002;
-const CAT_HAY = 0x0004;
-const CAT_GATE = 0x0008;
-const CAT_OVERPASS = 0x0010;
-const CAT_BOMB = 0x0020;
+const CAT_WORLD = 0x0001;
+const CAT_PIG = [0x0002, 0x0004, 0x0008, 0x0010] as const;
+const CAT_PIG_ALL = CAT_PIG[0] | CAT_PIG[1] | CAT_PIG[2] | CAT_PIG[3];
+const CAT_HAY = 0x0020;
+const CAT_BOMB = 0x0040;
 
 /** Maps 1..5 Tune notch cleanly onto [-1, +1] (3 => 0 neutral). */
 function tuneNorm(tune: number): number {
@@ -518,8 +519,9 @@ export class RaceSimulation {
         slop: 0.01,
         label: `terrain:${surf}`,
         collisionFilter: {
-          category: CAT_TERRAIN,
-          mask: CAT_PIG | CAT_HAY | CAT_BOMB,
+          group: 0,
+          category: CAT_WORLD,
+          mask: 0xffff,
         },
       });
       bodies.push(slab);
@@ -530,13 +532,13 @@ export class RaceSimulation {
       isStatic: true,
       frictionStatic: 0,
       label: 'wall:left',
-      collisionFilter: { category: CAT_TERRAIN, mask: CAT_PIG | CAT_HAY | CAT_BOMB },
+      collisionFilter: { group: 0, category: CAT_WORLD, mask: 0xffff },
     });
     const rightWall = Matter.Bodies.rectangle(this.track.worldEndX + 18, 120, 48, 700, {
       isStatic: true,
       frictionStatic: 0,
       label: 'wall:right',
-      collisionFilter: { category: CAT_TERRAIN, mask: CAT_PIG | CAT_HAY | CAT_BOMB },
+      collisionFilter: { group: 0, category: CAT_WORLD, mask: 0xffff },
     });
     bodies.push(leftWall, rightWall);
 
@@ -558,8 +560,9 @@ export class RaceSimulation {
         restitution: 0.35,
         label: `overpass_beam:${op.id}`,
         collisionFilter: {
-          category: CAT_OVERPASS,
-          mask: CAT_PIG | CAT_HAY | CAT_BOMB,
+          group: 0,
+          category: CAT_WORLD,
+          mask: 0xffff,
         },
       });
       // Vertical entry baffle above roof edge so high gliders hit the gable instead of flying over the roof!
@@ -570,8 +573,9 @@ export class RaceSimulation {
         restitution: 0.38,
         label: `overpass_beam:${op.id}`,
         collisionFilter: {
-          category: CAT_OVERPASS,
-          mask: CAT_PIG,
+          group: 0,
+          category: CAT_WORLD,
+          mask: CAT_PIG_ALL,
         },
       });
       bodies.push(beam, gable);
@@ -588,8 +592,9 @@ export class RaceSimulation {
       friction: 0.1,
       restitution: 0.1,
       collisionFilter: {
-        category: CAT_GATE,
-        mask: CAT_PIG,
+        group: 0,
+        category: CAT_WORLD,
+        mask: CAT_PIG_ALL,
       },
     });
     Matter.Composite.add(this.physics.engine.world, gate);
@@ -610,8 +615,9 @@ export class RaceSimulation {
         slop: 0.01,
         label: `hay:${spawn.id}`,
         collisionFilter: {
+          group: 0,
           category: CAT_HAY,
-          mask: CAT_TERRAIN | CAT_PIG | CAT_HAY | CAT_OVERPASS | CAT_BOMB,
+          mask: 0xffff,
         },
       });
       const state: HayBaleState = {
@@ -639,8 +645,9 @@ export class RaceSimulation {
         restitution: 0.18,
         label: 'terrain:cobble',
         collisionFilter: {
-          category: CAT_TERRAIN,
-          mask: CAT_PIG | CAT_HAY | CAT_BOMB,
+          group: 0,
+          category: CAT_WORLD,
+          mask: 0xffff,
         },
       });
       bodies.push(body);
@@ -652,10 +659,9 @@ export class RaceSimulation {
 
   private buildPigs(racers: readonly RacerConfig[]): void {
     const count = racers.length;
-    // Fair side-by-side neck-and-neck lineup right behind the drop gate (tiny 3.5u stagger, shuffled per heat!)
-    const allSlots = [204, 207.5, 211, 214.5];
-    const activeSlots = allSlots.slice(4 - count);
-    const shuffledIndices = this.rng.shuffle(racers.map((_, idx) => idx));
+    // Dead-even fair starting lineup: all pigs spawn at the exact same X right behind the drop gate.
+    // Visual 2.5D laneYOffset in RaceScene keeps all 4 pigs clearly visible side-by-side.
+    const START_LINE_X = 212;
     const bodies: Matter.Body[] = [];
 
     for (let i = 0; i < count; i++) {
@@ -664,8 +670,7 @@ export class RaceSimulation {
       const mt = tuneNorm(moveTune);
       const it = tuneNorm(itemTune);
 
-      const gridPos = shuffledIndices.indexOf(i);
-      const startX = activeSlots[gridPos >= 0 ? gridPos : i] ?? 210;
+      const startX = START_LINE_X;
 
       const isRoll = moveId === 'roll';
       const bodyW = isRoll ? 22 : moveId === 'spring' ? 25 : 26;
@@ -699,6 +704,7 @@ export class RaceSimulation {
 
       const groundY = sampleHeightAt(this.track.samples, this.track.sampleStep, startX);
       const startY = groundY - bodyH * 0.5 - 2;
+      const pigCat = CAT_PIG[i] ?? CAT_PIG[0];
 
       const body = Matter.Bodies.rectangle(startX, startY, bodyW, bodyH, {
         chamfer: { radius: chamferR },
@@ -717,10 +723,10 @@ export class RaceSimulation {
         slop: 0.01,
         label: `pig:${i}`,
         collisionFilter: {
-          category: CAT_PIG,
-          // Solid pig-to-pig collision is enabled in the mask; startPassThroughPairs cleanly disables
-          // each pair (i, j) until their bounds separate by >= 4 world units!
-          mask: CAT_TERRAIN | CAT_PIG | CAT_HAY | CAT_GATE | CAT_OVERPASS,
+          group: 0,
+          category: pigCat,
+          // True Ghost Start: exclude all other CAT_PIG bits during countdown & first 3.5s
+          mask: CAT_WORLD | CAT_HAY,
         },
       });
 
@@ -827,6 +833,32 @@ export class RaceSimulation {
     Matter.Composite.add(this.physics.engine.world, bodies);
   }
 
+  private setPigPairCollision(pigA: PigSimState, pigB: PigSimState, enabled: boolean): void {
+    const bitA = CAT_PIG[pigA.index] ?? CAT_PIG[0];
+    const bitB = CAT_PIG[pigB.index] ?? CAT_PIG[0];
+    const maskA = pigA.body.collisionFilter.mask ?? (CAT_WORLD | CAT_HAY);
+    const maskB = pigB.body.collisionFilter.mask ?? (CAT_WORLD | CAT_HAY);
+    if (enabled) {
+      pigA.body.collisionFilter.mask = maskA | bitB;
+      pigB.body.collisionFilter.mask = maskB | bitA;
+    } else {
+      pigA.body.collisionFilter.mask = maskA & ~bitB;
+      pigB.body.collisionFilter.mask = maskB & ~bitA;
+    }
+  }
+
+  private isPigPairGhosted(pigA: PigSimState, pigB: PigSimState): boolean {
+    const key = pairKey(pigA.body.id, pigB.body.id);
+    if (this.startPassThroughPairs.has(key) || this.passThroughPairs.has(key)) {
+      return true;
+    }
+    const bitA = CAT_PIG[pigA.index] ?? CAT_PIG[0];
+    const bitB = CAT_PIG[pigB.index] ?? CAT_PIG[0];
+    const maskA = pigA.body.collisionFilter.mask ?? 0;
+    const maskB = pigB.body.collisionFilter.mask ?? 0;
+    return (maskA & bitB) === 0 || (maskB & bitA) === 0;
+  }
+
   private attachCollisionHandlers(): void {
     Matter.Events.on(this.physics.engine, 'collisionStart', (ev) => {
       for (const pair of ev.pairs) {
@@ -835,13 +867,8 @@ export class RaceSimulation {
         const pigA = this.bodyToPig.get(a.id);
         const pigB = this.bodyToPig.get(b.id);
 
-        // Smart Start Pass-Through & Lasso Pass-Through: cleanly skip ONLY active pass-through pairs!
-        if (pigA && pigB) {
-          const key = pairKey(a.id, b.id);
-          if (this.startPassThroughPairs.has(key) || this.passThroughPairs.has(key)) {
-            pair.isActive = false;
-            continue;
-          }
+        if (pigA && pigB && this.isPigPairGhosted(pigA, pigB)) {
+          continue;
         }
 
         if (pigA && b.label.startsWith('terrain:')) {
@@ -869,16 +896,6 @@ export class RaceSimulation {
           this.onPigVsHay(pigA, hayB);
         } else if (pigB && hayA) {
           this.onPigVsHay(pigB, hayA);
-        }
-      }
-    });
-
-    Matter.Events.on(this.physics.engine, 'collisionActive', (ev) => {
-      if (this.startPassThroughPairs.size === 0 && this.passThroughPairs.size === 0) return;
-      for (const pair of ev.pairs) {
-        const key = pairKey(pair.bodyA.id, pair.bodyB.id);
-        if (this.startPassThroughPairs.has(key) || this.passThroughPairs.has(key)) {
-          pair.isActive = false;
         }
       }
     });
@@ -1041,6 +1058,8 @@ export class RaceSimulation {
   }
 
   private onPigVsPig(pigA: PigSimState, pigB: PigSimState): void {
+    if (this.isPigPairGhosted(pigA, pigB)) return;
+
     const rvx = pigA.body.velocity.x - pigB.body.velocity.x;
     const rvy = pigA.body.velocity.y - pigB.body.velocity.y;
     const relSpeed = Math.hypot(rvx, rvy);
@@ -1097,8 +1116,9 @@ export class RaceSimulation {
         restitution: 0.2,
         label: `decoy_log:${this.nextPhenomenonId}`,
         collisionFilter: {
+          group: 0,
           category: CAT_HAY,
-          mask: CAT_TERRAIN | CAT_PIG | CAT_HAY | CAT_OVERPASS | CAT_BOMB,
+          mask: 0xffff,
         },
       });
       Matter.Composite.add(this.physics.engine.world, logBody);
@@ -1318,11 +1338,11 @@ export class RaceSimulation {
     if (this.phase === 'racing') {
       this.raceElapsedSec += dtSec;
 
-      // Smart Pairwise Start Pass-Through:
-      // Re-enable solid collision for pair (i, j) ONLY once their Matter.js bounds are cleanly
-      // separated by >= 4 world units horizontally or vertically.
-      // 4.5s Separation Failsafe: gently ease apart any pair still overlapping after 4.5s!
-      if (this.startPassThroughPairs.size > 0) {
+      // True Ghost Start (3.5s) + Safe Bitmask Re-Enable:
+      // Keep all pig pairs ghosted via collisionFilter bitmasks for the first 3.5s after gate open.
+      // Once raceElapsedSec >= 3.5, flip mutual CAT_PIG bits ON ONLY when bounds separate by >= 4u.
+      // If a pair somehow stays overlapping past 5.5s, apply a tiny smooth horizontal speed bias (±0.08).
+      if (this.raceElapsedSec >= GHOST_START_SEC && this.startPassThroughPairs.size > 0) {
         const SEPARATION_MARGIN = 4;
         for (const [key, entry] of this.startPassThroughPairs.entries()) {
           const { pigA, pigB } = entry;
@@ -1341,28 +1361,21 @@ export class RaceSimulation {
 
           if (sepX || sepY) {
             this.startPassThroughPairs.delete(key);
-          } else if (this.raceElapsedSec >= 4.5) {
+            if (!this.passThroughPairs.has(key)) {
+              this.setPigPairCollision(pigA, pigB, true);
+            }
+          } else if (this.raceElapsedSec >= GHOST_OVERLAP_BIAS_SEC) {
             const aAhead =
               pigA.body.position.x > pigB.body.position.x ||
               (pigA.body.position.x === pigB.body.position.x && pigA.index < pigB.index);
             const frontPig = aAhead ? pigA : pigB;
             const backPig = aAhead ? pigB : pigA;
-            const fx = Math.min(this.track.finishX - 24, frontPig.body.position.x + 0.42);
-            const bx = Math.max(this.track.gateX + 8, backPig.body.position.x - 0.42);
-            Matter.Body.setPosition(frontPig.body, {
-              x: fx,
-              y: Math.min(frontPig.body.position.y, this.clampSafePosition(fx, frontPig.bodyHeight)),
-            });
-            Matter.Body.setPosition(backPig.body, {
-              x: bx,
-              y: Math.min(backPig.body.position.y, this.clampSafePosition(bx, backPig.bodyHeight)),
-            });
             Matter.Body.setVelocity(frontPig.body, {
-              x: Math.min(6.0 * this.hyperPower, frontPig.body.velocity.x + 0.12),
+              x: Math.min(6.0 * this.hyperPower, frontPig.body.velocity.x + 0.08),
               y: frontPig.body.velocity.y,
             });
             Matter.Body.setVelocity(backPig.body, {
-              x: Math.max(0.5, backPig.body.velocity.x - 0.12),
+              x: Math.max(0.5, backPig.body.velocity.x - 0.08),
               y: backPig.body.velocity.y,
             });
           }
@@ -1372,14 +1385,23 @@ export class RaceSimulation {
 
     this.magnetLinks.length = 0;
 
-    // Update Lasso anti-glitch pairwise pass-through timers (stay active while bounding boxes still overlap!)
+    // Update Lasso anti-glitch pairwise bitmask pass-through timers (re-enable ONLY once separated by >= 4u)
     for (const [key, entry] of this.passThroughPairs.entries()) {
       entry.timer -= dtSec;
-      const pa = entry.pigA.body.position;
-      const pb = entry.pigB.body.position;
-      const stillOverlapping = Math.abs(pa.x - pb.x) < 30 && Math.abs(pa.y - pb.y) < 22;
-      if (entry.timer <= 0 && !stillOverlapping) {
+      const { pigA, pigB } = entry;
+      if (pigA.finished || pigB.finished) {
         this.passThroughPairs.delete(key);
+        continue;
+      }
+      const bA = pigA.body.bounds;
+      const bB = pigB.body.bounds;
+      const sepX = bA.max.x + 4 <= bB.min.x || bB.max.x + 4 <= bA.min.x;
+      const sepY = bA.max.y + 4 <= bB.min.y || bB.max.y + 4 <= bA.min.y;
+      if (entry.timer <= 0 && (sepX || sepY)) {
+        this.passThroughPairs.delete(key);
+        if (!this.startPassThroughPairs.has(key)) {
+          this.setPigPairCollision(pigA, pigB, true);
+        }
       }
     }
 
@@ -1725,7 +1747,7 @@ export class RaceSimulation {
       pig.placement = this.finishCounter;
       pig.burrowing = false;
       pig.blinkWindup = 0;
-      body.collisionFilter.mask = CAT_TERRAIN | CAT_HAY | CAT_OVERPASS;
+      body.collisionFilter.mask = CAT_WORLD | CAT_HAY;
 
       if (this.firstFinishSec === null) {
         this.firstFinishSec = this.raceElapsedSec;
@@ -1844,8 +1866,9 @@ export class RaceSimulation {
             restitution: 0.42,
             label: `bomb:${this.nextPhenomenonId}`,
             collisionFilter: {
+              group: 0,
               category: CAT_BOMB,
-              mask: CAT_TERRAIN | CAT_HAY | CAT_OVERPASS,
+              mask: CAT_WORLD | CAT_HAY,
             },
           });
           Matter.Body.setVelocity(bombBody, {
@@ -1866,7 +1889,7 @@ export class RaceSimulation {
         }
       }
     } else if (itemId === 'lasso') {
-      // LASSO: Casts visible pixel rope onto rival ahead, yanks hard with ZERO-GLITCH pairwise pass-through!
+      // LASSO: Casts visible pixel rope onto rival ahead, yanks hard with ZERO-GLITCH pairwise bitmask pass-through!
       pig.itemCooldown -= dtSec;
       if (pig.itemCooldown <= 0 && x > this.track.gateX + 50) {
         const maxRange = (175 + it * 45) * (this.chaosMode === 'hyper' ? 1.15 : 1.0); // 130 (YANK) .. 220 (REACH)
@@ -1884,9 +1907,10 @@ export class RaceSimulation {
 
         if (target) {
           pig.itemCooldown = this.rng.range(2.65, 3.25) * cd;
-          // Add (Pig A, Target B) to pairwise collision-ignore set so they cleanly pass THROUGH each other!
+          // Disable mutual CAT_PIG bits so (Pig A, Target B) cleanly pass THROUGH each other!
           const key = pairKey(body.id, target.body.id);
           this.passThroughPairs.set(key, { pigA: pig, pigB: target, timer: 0.44 });
+          this.setPigPairCollision(pig, target, false);
 
           const anchorResist = target.loadout.itemId === 'anchor' ? 0.42 : 1.0;
           const pullBoost = (2.05 - it * 0.35) * (0.55 + 0.45 * anchorResist) * hp;
@@ -2298,7 +2322,7 @@ export class RaceSimulation {
               : moveId === 'wheel'
                 ? 0.42 - mt * 0.24
                 : moveId === 'kart'
-                  ? 0.40 + mt * 0.16
+                  ? 0.48 + mt * 0.14
                   : moveId === 'rocket'
                     ? 0.26
                     : moveId === 'spring'
@@ -2759,7 +2783,7 @@ export class RaceSimulation {
       pig.burrowTimer -= dtSec;
       if (!canDigHere || pig.burrowTimer <= 0) {
         pig.burrowing = false;
-        body.collisionFilter.mask = CAT_TERRAIN | CAT_PIG | CAT_HAY | CAT_OVERPASS;
+        body.collisionFilter.mask = (body.collisionFilter.mask ?? CAT_WORLD) | CAT_HAY;
         pig.actionCooldown = (this.rng.range(1.75, 2.35) - mt * 0.35) * this.cdScale;
         if (pig.surface === 'stream' || pig.surface === 'wood_ramp') {
           Matter.Body.setVelocity(body, { x: Math.max(1.8 * hp, body.velocity.x), y: -1.4 });
@@ -2790,7 +2814,7 @@ export class RaceSimulation {
       if (pig.actionCooldown <= 0 && canDigHere && body.position.x > this.track.gateX + 40) {
         pig.burrowing = true;
         pig.burrowTimer = 1.55 - mt * 0.4;
-        body.collisionFilter.mask = CAT_TERRAIN | CAT_PIG | CAT_OVERPASS;
+        body.collisionFilter.mask = (body.collisionFilter.mask ?? (CAT_WORLD | CAT_HAY)) & ~CAT_HAY;
         this.counterStats.burrowDives += 1;
         this.events.push({
           kind: 'burrow_dig',
@@ -3096,7 +3120,7 @@ export class RaceSimulation {
     if (!pig.grounded) return;
 
     // Softened mud penalty: mud clearly slows Kart down as its weakness, but Kart steadily powers through!
-    const mudGrip = 0.48 + mt * 0.16; // 0.32 (TURBO) .. 0.64 (GRIP)
+    const mudGrip = 0.58 + mt * 0.12; // 0.46 (TURBO) .. 0.70 (GRIP)
     const surfaceGrip =
       pig.surface === 'mud'
         ? mudGrip
@@ -3116,7 +3140,7 @@ export class RaceSimulation {
           ? (2.58 + mt * 0.32) * hp
           : baseFlat;
 
-    const uphillStr = (1.1 + mt * 0.32) * skisMod;
+    const uphillStr = (1.28 + mt * 0.24) * skisMod;
     const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.0009 * uphillStr * hp : 0;
     const speedGap = Math.max(0, targetSpeed - body.velocity.x);
 

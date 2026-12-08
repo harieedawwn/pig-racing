@@ -131,19 +131,61 @@ for (let idx = 0; idx < SEEDS.length; idx++) {
     waitForAllFinish: true,
   });
 
-  // Verify smart start pass-through initializes all 6 unordered pairs for 4 pigs
+  // Verify dead-even spawn X & true bitmask ghost start initializes all 6 unordered pairs for 4 pigs
+  const spawnX0 = sim.pigs[0].body.position.x;
+  for (const pig of sim.pigs) {
+    assert.equal(
+      pig.body.position.x,
+      spawnX0,
+      `Seed ${seed}: Pig ${pig.name} did not spawn at identical X (${pig.body.position.x} vs ${spawnX0})`,
+    );
+    assert.equal(
+      pig.body.collisionFilter.mask & 0x001e,
+      0,
+      `Seed ${seed}: Pig ${pig.name} should exclude all CAT_PIG bits at spawn`,
+    );
+  }
   assert.equal(sim.getActiveStartPassThroughCount(), 6, `Seed ${seed}: expected 6 start pass-through pairs`);
 
   for (const z of sim.track.zones) seenZones.add(z.kind);
 
   const maxTicks = MAX_SIM_SECONDS * TICKS_PER_SECOND;
   let struggleCount = 0;
+  let verifiedSolidCollisionEnabled = false;
 
   for (let tick = 0; tick < maxTicks; tick++) {
     sim.stepFixed();
     const events = sim.drainEvents();
     for (const ev of events) {
       if (ev.kind === 'struggle_hop') struggleCount += 1;
+    }
+
+    const inGhostWindow = sim.phase === 'countdown' || sim.raceElapsedSec < 3.45;
+    if (inGhostWindow) {
+      assert.equal(
+        sim.getActiveStartPassThroughCount(),
+        6,
+        `Seed ${seed} t=${sim.raceElapsedSec.toFixed(2)}s: ghost pairs cleared before 3.5s!`,
+      );
+    }
+
+    if (
+      !verifiedSolidCollisionEnabled &&
+      sim.phase === 'racing' &&
+      sim.raceElapsedSec >= 3.5 &&
+      sim.getActiveStartPassThroughCount() === 0
+    ) {
+      const activePigs = sim.pigs.filter((p) => !p.finished);
+      if (activePigs.length >= 2) {
+        const a = activePigs[0];
+        const b = activePigs[1];
+        if (
+          (a.body.collisionFilter.mask & b.body.collisionFilter.category) !== 0 &&
+          (b.body.collisionFilter.mask & a.body.collisionFilter.category) !== 0
+        ) {
+          verifiedSolidCollisionEnabled = true;
+        }
+      }
     }
 
     for (const pig of sim.pigs) {
@@ -158,6 +200,26 @@ for (let idx = 0; idx < SEEDS.length; idx++) {
         `Seed ${seed} tick ${tick}: Explosion velocity (${vx}, ${vy}) on ${pig.name} (${pig.loadout.moveId}+${pig.loadout.itemId})`,
       );
       const groundY = sampleHeightAt(sim.track.samples, sim.track.sampleStep, x);
+      if (inGhostWindow) {
+        assert.equal(
+          pig.body.collisionFilter.mask & 0x001e,
+          0,
+          `Seed ${seed} t=${sim.raceElapsedSec.toFixed(2)}s: Pig ${pig.name} enabled CAT_PIG mask during 3.5s ghost window`,
+        );
+      }
+      if (sim.phase === 'countdown') {
+        const expectedRestY = groundY - pig.bodyHeight * 0.5;
+        assert.ok(
+          Math.abs(y - expectedRestY) < 6,
+          `Seed ${seed} tick ${tick}: Pig ${pig.name} stacked/lifted during countdown (y=${y.toFixed(1)}, expected=${expectedRestY.toFixed(1)})`,
+        );
+      }
+      if (sim.phase === 'racing' && sim.raceElapsedSec > 0 && sim.raceElapsedSec < 0.75) {
+        assert.ok(
+          vx >= -0.35,
+          `Seed ${seed} t=${sim.raceElapsedSec.toFixed(2)}s: Pig ${pig.name} popped backward off the line (vx=${vx.toFixed(2)})`,
+        );
+      }
       assert.ok(
         y < groundY + 26,
         `Seed ${seed} tick ${tick}: Pig ${pig.name} (${pig.loadout.moveId}+${pig.loadout.itemId}) clipped into ground (y=${y.toFixed(1)}, groundY=${groundY.toFixed(1)})`,
@@ -187,6 +249,10 @@ for (let idx = 0; idx < SEEDS.length; idx++) {
     sim.getActiveStartPassThroughCount(),
     0,
     `Seed ${seed}: Start pass-through pairs did not cleanly separate!`,
+  );
+  assert.ok(
+    verifiedSolidCollisionEnabled,
+    `Seed ${seed}: Solid pig-to-pig collision bits were never re-enabled after 3.5s separation!`,
   );
 
   for (const key of Object.keys(totalCounters)) {
