@@ -64,7 +64,6 @@ export interface RaceVisualAssets {
   readonly bombExplosionFrames: Texture[];
   readonly decoyLog: Texture;
   readonly thermalColumnFrames: Texture[];
-  readonly shockwaveRing: Texture;
   readonly particles: {
     readonly mud: Texture;
     readonly dust: Texture;
@@ -214,11 +213,11 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
   const burrowing = spec.burrowing ?? spec.pose === 'burrow';
   const chiliHot = spec.chiliHot ?? false;
 
-  // Dynamic skin palette: normal cute pig pink vs flushed chili-red when CHILI overheats!
-  const skinHighlight = chiliHot ? '#F28672' : PALETTE.pigHighlight;
-  const skinMain = chiliHot ? '#E05646' : PALETTE.pigPink;
-  const skinShadow = chiliHot ? '#B5332A' : PALETTE.pigShadow;
-  const skinDeep = chiliHot ? '#821D1A' : PALETTE.pigDeep;
+  // Dynamic skin palette: normal cute pig pink vs deep unmistakable bright chili-red when CHILI is active!
+  const skinHighlight = chiliHot ? '#F56A58' : PALETTE.pigHighlight;
+  const skinMain = chiliHot ? '#D9362B' : PALETTE.pigPink;
+  const skinShadow = chiliHot ? '#961C17' : PALETTE.pigShadow;
+  const skinDeep = chiliHot ? '#5E0E0B' : PALETTE.pigDeep;
 
   // Resolve active animation pose
   const pose: PigAnimPose =
@@ -748,11 +747,6 @@ export function renderPigLoadoutBuffer(spec: PigRenderSpec): PixelBuffer {
     buf.fillRect(ox + 6, oy + 12 + bob, 3, 2, PALETTE.flameOrange);
     buf.fillRect(ox + 13, oy + 10 + bob, 2, 2, PALETTE.grassBright);
     buf.set(ox + 9, oy + 11 + bob, PALETTE.flameYellow);
-  } else if (spec.itemId === 'horn') {
-    // Small brass farm bugle perched neatly on upper back behind ears
-    buf.fillRect(ox + 9, oy + 8 + bob, 6, 2, PALETTE.bootYellow);
-    buf.fillRect(ox + 15, oy + 6 + bob, 3, 6, PALETTE.bootYellowLight);
-    buf.fillRect(ox + 17, oy + 7 + bob, 1, 4, PALETTE.woodDeep);
   } else if (spec.itemId === 'anchor') {
     // Neat compact iron anchor slung low on rear hip (torso & head stay pink!)
     buf.fillRect(ox + 8, oy + 14 + bob, 2, 8, PALETTE.ironMid);
@@ -1075,22 +1069,6 @@ function buildThermalColumnFrames(): Texture[] {
   });
 }
 
-/** Crisp pixel ring texture scaled smoothly for Horn shockwaves. */
-function buildShockwaveRingTexture(): Texture {
-  const s = 64;
-  const c = 32;
-  const buf = new PixelBuffer(s, s);
-  for (let y = 0; y < s; y++) {
-    for (let x = 0; x < s; x++) {
-      const d = Math.hypot(x - c, y - c);
-      if (d >= 27 && d <= 30) {
-        buf.set(x, y, d > 28.5 ? PALETTE.bootYellowLight : PALETTE.creamLight, 215);
-      }
-    }
-  }
-  return makeNearestTex(buf);
-}
-
 function buildChunkyParticle(
   fillHex: string,
   lightHex: string,
@@ -1112,7 +1090,6 @@ export function createRaceVisualAssets(): RaceVisualAssets {
     bombExplosionFrames: buildBombExplosionFrames(),
     decoyLog: buildDecoyLogTexture(),
     thermalColumnFrames: buildThermalColumnFrames(),
-    shockwaveRing: buildShockwaveRingTexture(),
     particles: {
       mud: buildChunkyParticle(PALETTE.mudDark, PALETTE.mudLight, PALETTE.outline, 5),
       dust: buildChunkyParticle(PALETTE.creamDark, PALETTE.creamLight, PALETTE.woodDark, 4),

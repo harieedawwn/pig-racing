@@ -1596,54 +1596,6 @@ class FoleyAudioEngine {
     });
   }
 
-  /** Deep muffled low-brass farm horn (120–230Hz) + breathy air column. */
-  public playFoghorn(): void {
-    this.unlock();
-    if (this.muted || !this.ctx || !this.masterLowPass) return;
-    if (!this.canPlay('horn', 350)) return;
-
-    const now = this.ctx.currentTime;
-    const base = this.jitter(134, 0.03);
-
-    this.triggerNoiseBurst({
-      kind: 'pink',
-      startTime: now,
-      duration: 0.34,
-      attack: 0.026,
-      gain: 0.44,
-      filterType: 'bandpass',
-      freqStart: base * 1.9,
-      freqEnd: base * 1.6,
-      q: 2.2,
-    });
-
-    for (const [ratio, level] of [
-      [1.0, 0.42],
-      [1.5, 0.24],
-    ] as const) {
-      const osc = this.ctx.createOscillator();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(base * ratio, now);
-      osc.frequency.exponentialRampToValueAtTime(base * ratio * 0.94, now + 0.34);
-
-      const bellFilter = this.ctx.createBiquadFilter();
-      bellFilter.type = 'bandpass';
-      bellFilter.frequency.setValueAtTime(base * ratio * 1.15, now);
-      bellFilter.Q.value = 3.0;
-
-      const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.001, now);
-      g.gain.linearRampToValueAtTime(level, now + 0.036);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-
-      osc.connect(bellFilter);
-      bellFilter.connect(g);
-      g.connect(this.masterLowPass);
-      osc.start(now);
-      osc.stop(now + 0.37);
-    }
-  }
-
   /** Muffled airtight rubber pressure-burst pop for BALLOON pop. */
   public playBalloonPop(): void {
     this.unlock();

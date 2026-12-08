@@ -147,7 +147,6 @@ export class RaceScene {
   private explosionSprites = new Map<number, Sprite>();
   private decoyLogSprites = new Map<number, Sprite>();
   private thermalSprites = new Map<number, Sprite>();
-  private shockwaveSprites = new Map<number, Sprite>();
   private particles: RaceParticle[] = [];
 
   private logicalW = 480;
@@ -952,33 +951,7 @@ export class RaceScene {
       }
     }
 
-    // 3) Horn expanding pixel shockwave rings
-    const activeSwIds = new Set<number>();
-    for (const sw of this.sim.shockwaves) {
-      activeSwIds.add(sw.id);
-      let sp = this.shockwaveSprites.get(sw.id);
-      if (!sp) {
-        sp = new Sprite(this.fxArt.shockwaveRing);
-        sp.anchor.set(0.5, 0.5);
-        this.shockwaveLayer.addChild(sp);
-        this.shockwaveSprites.set(sw.id, sp);
-      }
-      const prog = Math.max(0.1, Math.min(1, sw.age / sw.maxLife));
-      const dia = Math.round(sw.maxRadius * 2 * prog);
-      sp.position.set(Math.round(sw.x), Math.round(sw.y));
-      sp.width = dia;
-      sp.height = dia;
-      sp.alpha = (1 - prog) * 0.9;
-    }
-    for (const [id, sp] of this.shockwaveSprites.entries()) {
-      if (!activeSwIds.has(id)) {
-        this.shockwaveLayer.removeChild(sp);
-        sp.destroy();
-        this.shockwaveSprites.delete(id);
-      }
-    }
-
-    // 4) Crisp pixel FX overlay: Blink speed-slash + afterimages, Lasso hemp rope, Swap pure-white implosion!
+    // 3) Crisp pixel FX overlay: Blink speed-slash + afterimages, Lasso hemp rope, Swap pure-white implosion!
     this.fxGraphics.clear();
 
     // 4a) BLINK: Crisp anime horizontal pixel speed-slash lines + 3 fading pixel silhouette afterimages (NO blur/glow!)
@@ -1199,21 +1172,17 @@ export class RaceScene {
         break;
       case 'chili_ignite':
         foleyAudio.playChiliSizzle();
-        // Big unmistakable white + fiery-orange snout/ear steam burst as pig flushes chili-red!
-        this.spawnParticles(ev.x + 10, ev.y - 4, 'steam', 5, 16, -42);
-        this.spawnParticles(ev.x + 2, ev.y - 10, 'steam', 4, -12, -48);
-        this.spawnParticles(ev.x + 6, ev.y - 6, 'chili', 4, -16, -34);
-        this.spawnParticles(ev.x + 8, ev.y - 4, 'spark', 3, 18, -32);
+        // Thick unmistakable white + bright chili-red snout/ear steam burst!
+        this.spawnParticles(ev.x + 10, ev.y - 4, 'steam', 6, 18, -44);
+        this.spawnParticles(ev.x + 2, ev.y - 10, 'steam', 5, -14, -50);
+        this.spawnParticles(ev.x + 8, ev.y - 5, 'chili', 6, 16, -38);
+        this.spawnParticles(ev.x + 4, ev.y - 8, 'chili', 4, -14, -40);
         break;
       case 'chili_steam':
-        // Rhythmic crisp white & orange pixel steam puffs venting from snout & ears!
-        this.spawnParticles(ev.x + 2, ev.y - 2, 'steam', 2, 16, -34);
-        this.spawnParticles(ev.x - 6, ev.y - 7, 'steam', 1, -14, -38);
-        this.spawnParticles(ev.x + 1, ev.y - 3, 'spark', 1, 14, -28);
-        break;
-      case 'horn_blast':
-        foleyAudio.playFoghorn();
-        this.spawnParticles(ev.x, ev.y, 'dust', 5, 18, -18);
+        // Thick rhythmic white & bright chili-red pixel steam puffs venting from snout & ears!
+        this.spawnParticles(ev.x + 3, ev.y - 2, 'steam', 3, 18, -38);
+        this.spawnParticles(ev.x - 5, ev.y - 7, 'steam', 2, -14, -42);
+        this.spawnParticles(ev.x + 2, ev.y - 3, 'chili', 2, 16, -32);
         break;
       case 'fan_gust':
         foleyAudio.playFanGust();
@@ -1428,7 +1397,6 @@ export class RaceScene {
       this.fxArt.bombExplosionFrames.forEach((t) => t.destroy(true));
       this.fxArt.decoyLog.destroy(true);
       this.fxArt.thermalColumnFrames.forEach((t) => t.destroy(true));
-      this.fxArt.shockwaveRing.destroy(true);
       Object.values(this.fxArt.particles).forEach((t) => t.destroy(true));
       this.fxArt = null;
     }

@@ -62,9 +62,11 @@ export class RaceHUD {
   private camBadgeEl: HTMLElement | null = null;
   private resultsHost: HTMLElement | null = null;
   private currentCameraMode: CameraFocusMode = 'pack';
+  private lastSpeedMult: 1 | 2 | null = null;
   private resultsRendered = false;
   private podiumShown = false;
   private menuConfirming = false;
+  private menuConfirmUntil = 0;
   private menuConfirmTimer: number | null = null;
 
   constructor(
@@ -104,6 +106,7 @@ export class RaceHUD {
 
   private clearMenuConfirm(): void {
     this.menuConfirming = false;
+    this.menuConfirmUntil = 0;
     if (this.menuConfirmTimer !== null) {
       window.clearTimeout(this.menuConfirmTimer);
       this.menuConfirmTimer = null;
@@ -293,7 +296,9 @@ export class RaceHUD {
       this.callbacks.onRebuildSolo();
     });
 
-    this.menuBtn?.addEventListener('click', () => {
+    this.menuBtn?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
       this.handleExitRequest();
     });
   }
@@ -317,13 +322,19 @@ export class RaceHUD {
       this.callbacks.onReturnMenu();
       return false;
     }
-    if (!this.menuConfirming) {
+    const now = performance.now();
+    if (!this.menuConfirming || now > this.menuConfirmUntil) {
+      if (this.menuConfirmTimer !== null) {
+        window.clearTimeout(this.menuConfirmTimer);
+        this.menuConfirmTimer = null;
+      }
       this.menuConfirming = true;
+      this.menuConfirmUntil = now + 3500;
       foleyAudio.playWoodKnock(2);
       this.syncMenuButton();
       this.menuConfirmTimer = window.setTimeout(() => {
         this.clearMenuConfirm();
-      }, 3000);
+      }, 3500);
       return true;
     }
     this.clearMenuConfirm();
@@ -333,7 +344,8 @@ export class RaceHUD {
   }
 
   private syncSpeedButton(mult: 1 | 2): void {
-    if (!this.speedBtn) return;
+    if (!this.speedBtn || this.lastSpeedMult === mult) return;
+    this.lastSpeedMult = mult;
     const fast = mult === 2;
     this.speedBtn.classList.toggle('is-speed-2x', fast);
     this.speedBtn.setAttribute('aria-pressed', fast ? 'true' : 'false');
@@ -414,8 +426,9 @@ export class RaceHUD {
         const earned = HEAT_POINTS_BY_PLACE[idx] ?? 1;
         const totalPts = racer?.points ?? earned;
         const isDnf = !entry.finishedNaturally || entry.finishTimeSec === null;
+        const dnfPct = Math.max(0, Math.min(99, Math.floor(entry.progress * 100)));
         const timeStr = isDnf
-          ? `DNF • ${Math.round(entry.progress * 100)}%`
+          ? `DNF • ${dnfPct}%`
           : `${entry.finishTimeSec!.toFixed(1)}S`;
 
         return `

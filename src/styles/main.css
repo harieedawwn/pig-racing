@@ -131,6 +131,7 @@ body {
     inset -3px 0 0 var(--wood-dark),
     4px 4px 0 var(--outline);
   cursor: pointer;
+  touch-action: manipulation;
   transition: transform 60ms steps(2, end), background-color 60ms steps(2, end);
 }
 
@@ -1806,7 +1807,7 @@ body {
 
 .barn-track-segs {
   display: grid;
-  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--seg-count, 10), minmax(0, 1fr));
   gap: 3px;
   flex: 1 1 auto;
   min-width: 0;
@@ -1914,7 +1915,7 @@ body {
 }
 
 .barn-tile-grid--item {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
 }
 
 .barn-tile {
@@ -2506,7 +2507,7 @@ body {
   }
 
   .barn-tile-grid--item {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(7, minmax(0, 1fr));
   }
 
   .barn-tile {

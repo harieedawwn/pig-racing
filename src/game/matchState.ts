@@ -85,7 +85,7 @@ const DEFAULT_PREFS: PersistedPrefs = {
   settings: {
     heatsTotal: 3,
     fillBots: true,
-    chaosMode: 'std',
+    chaosMode: 'normal',
     cooldownEnabled: true,
   },
 };
@@ -133,7 +133,9 @@ export function loadPrefs(): PersistedPrefs {
     const heatsTotal: HeatCountOption =
       s?.heatsTotal === 1 || s?.heatsTotal === 3 || s?.heatsTotal === 5 ? s.heatsTotal : 3;
     const fillBots = typeof s?.fillBots === 'boolean' ? s.fillBots : true;
-    const chaosMode: ChaosMode = s?.chaosMode === 'wild' ? 'wild' : 'std';
+    const rawChaos = s?.chaosMode as string | undefined;
+    const chaosMode: ChaosMode =
+      rawChaos === 'hyper' ? 'hyper' : rawChaos === 'wild' ? 'wild' : 'normal';
     const cooldownEnabled =
       typeof s?.cooldownEnabled === 'boolean' ? s.cooldownEnabled : true;
 

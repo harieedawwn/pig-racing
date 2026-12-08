@@ -1129,27 +1129,6 @@ const BARN_ICONS: Record<string, PixelGridIcon> = {
       '................',
     ],
   },
-  'item-horn': {
-    colors: SHARED_COLORS,
-    grid: [
-      '................',
-      '................',
-      '..........OOO...',
-      '.........OYYYO..',
-      '........OYYCYYO.',
-      '..OOOOOOYYCCYKO.',
-      '.OYYYYYYYYCCYKO.',
-      '.OyyyyyyyyCCYKO.',
-      '..OOOOOOYYyyYKO.',
-      '........OYYyyYO.',
-      '.........OyyYO..',
-      '..........OOO...',
-      '....OO..........',
-      '...OyyO.........',
-      '....OO..........',
-      '................',
-    ],
-  },
   'item-fan': {
     colors: SHARED_COLORS,
     grid: [

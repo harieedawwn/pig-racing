@@ -49,7 +49,6 @@ export type RaceEventKind =
   | 'magnet_tug'
   | 'chili_ignite'
   | 'chili_steam'
-  | 'horn_blast'
   | 'fan_gust'
   | 'anchor_dig'
   | 'anchor_snag'
@@ -166,16 +165,6 @@ export interface ThermalColumn {
   readonly maxLife: number;
 }
 
-/** Expanding circular pixel shockwave ring emitted by Horn pigs. */
-export interface ShockwaveRing {
-  readonly id: number;
-  readonly x: number;
-  readonly y: number;
-  readonly maxRadius: number;
-  age: number;
-  readonly maxLife: number;
-}
-
 /** Active magnetic pull arc between a Magnet pig and its forward target. */
 export interface MagnetLink {
   readonly fromX: number;
@@ -200,11 +189,11 @@ export interface CounterStats {
   kartTurbos: number;
   magnetTugs: number;
   chiliIgnites: number;
-  hornBlasts: number;
   fanGusts: number;
   anchorSnags: number;
   balloonPops: number;
   slimeDrops: number;
+  slimeLobs: number;
   slimeHits: number;
   bombDrops: number;
   bombBlasts: number;
@@ -245,6 +234,7 @@ export interface PigSimState {
   rocketSputterTimer: number;
   rocketBurstCount: number;
   blinkWindup: number;
+  blinkRecoverTimer: number;
   kartCharge: number;
   kartTurboTimer: number;
   kartSparkTimer: number;
@@ -353,7 +343,6 @@ export class RaceSimulation {
   public readonly swapFlashes: SwapFlash[] = [];
   public readonly decoyLogs: DecoyLog[] = [];
   public readonly thermalColumns: ThermalColumn[] = [];
-  public readonly shockwaves: ShockwaveRing[] = [];
   public readonly magnetLinks: MagnetLink[] = [];
   public readonly gateBody: Matter.Body;
   public readonly gateClosedY: number;
@@ -383,11 +372,11 @@ export class RaceSimulation {
     kartTurbos: 0,
     magnetTugs: 0,
     chiliIgnites: 0,
-    hornBlasts: 0,
     fanGusts: 0,
     anchorSnags: 0,
     balloonPops: 0,
     slimeDrops: 0,
+    slimeLobs: 0,
     slimeHits: 0,
     bombDrops: 0,
     bombBlasts: 0,
@@ -405,6 +394,10 @@ export class RaceSimulation {
   private readonly bodyToPig = new Map<number, PigSimState>();
   private readonly bodyToHay = new Map<number, HayBaleState>();
   private readonly terrainContacts = new Map<number, number>();
+  private readonly startPassThroughPairs = new Map<
+    string,
+    { pigA: PigSimState; pigB: PigSimState }
+  >();
   private readonly passThroughPairs = new Map<
     string,
     { pigA: PigSimState; pigB: PigSimState; timer: number }
@@ -412,10 +405,25 @@ export class RaceSimulation {
   private finishCounter = 0;
   private emittedBeats = 0;
   private nextPhenomenonId = 1;
-  private pigCollisionsEnabled = false;
+
+  private get cdScale(): number {
+    return this.chaosMode === 'hyper' ? 0.62 : 1.0;
+  }
+
+  private get hyperPower(): number {
+    return this.chaosMode === 'hyper' ? 1.24 : 1.0;
+  }
+
+  private get chaosKnockback(): number {
+    return this.chaosMode === 'hyper' ? 1.45 : this.chaosMode === 'wild' ? 1.38 : 1.0;
+  }
+
+  public getActiveStartPassThroughCount(): number {
+    return this.startPassThroughPairs.size;
+  }
 
   constructor(options: RaceSimOptions) {
-    this.chaosMode = options.chaosMode ?? 'std';
+    this.chaosMode = options.chaosMode ?? 'normal';
     this.waitForAllFinish = options.waitForAllFinish ?? false;
     this.track = generateTrack(options.seed, this.chaosMode, options.forcedModules);
     this.rng = new SeededRNG(options.seed ^ 0x51a7c3);
@@ -694,13 +702,14 @@ export class RaceSimulation {
         label: `pig:${i}`,
         collisionFilter: {
           category: CAT_PIG,
-          // Pig-to-pig collision stays off behind the start gate & during the 0.42s launch grace to prevent overlap explosions!
-          mask: CAT_TERRAIN | CAT_HAY | CAT_GATE | CAT_OVERPASS,
+          // Solid pig-to-pig collision is enabled in the mask; startPassThroughPairs cleanly disables
+          // each pair (i, j) until their bounds separate by >= 4 world units!
+          mask: CAT_TERRAIN | CAT_PIG | CAT_HAY | CAT_GATE | CAT_OVERPASS,
         },
       });
 
       const initialItemCooldown =
-        itemId === 'slime'
+        (itemId === 'slime'
           ? this.rng.range(1.1, 1.7)
           : itemId === 'bomb'
             ? this.rng.range(1.8, 2.5)
@@ -710,9 +719,7 @@ export class RaceSimulation {
                 ? this.rng.range(3.2, 4.2)
                 : itemId === 'flame'
                   ? this.rng.range(1.1, 1.9)
-                  : itemId === 'horn'
-                    ? this.rng.range(1.5, 2.3)
-                    : 0;
+                  : 0) * this.cdScale;
 
       const pigState: PigSimState = {
         index: i,
@@ -731,20 +738,21 @@ export class RaceSimulation {
         slopeRad: 0,
         trotTimer: this.rng.range(0.02, 0.14),
         actionCooldown:
-          moveId === 'rocket'
+          (moveId === 'rocket'
             ? this.rng.range(0.45, 0.85)
             : moveId === 'spring' || moveId === 'flap'
               ? this.rng.range(0.15, 0.36)
               : moveId === 'burrow'
                 ? this.rng.range(0.9, 1.5)
                 : moveId === 'blink'
-                  ? this.rng.range(1.1, 1.65)
-                  : 0,
+                  ? this.rng.range(1.25, 1.85)
+                  : 0) * this.cdScale,
         burstRemaining: 0,
         rocketWetTimer: 0,
         rocketSputterTimer: 0,
         rocketBurstCount: 0,
         blinkWindup: 0,
+        blinkRecoverTimer: 0,
         kartCharge: 0,
         kartTurboTimer: 0,
         kartSparkTimer: 0,
@@ -791,6 +799,15 @@ export class RaceSimulation {
       bodies.push(body);
     }
 
+    // Mark every unordered pig pair (i, j) in startPassThroughPairs so pigs run smoothly side-by-side at launch
+    for (let i = 0; i < this.pigs.length; i++) {
+      for (let j = i + 1; j < this.pigs.length; j++) {
+        const pigA = this.pigs[i]!;
+        const pigB = this.pigs[j]!;
+        this.startPassThroughPairs.set(pairKey(pigA.body.id, pigB.body.id), { pigA, pigB });
+      }
+    }
+
     Matter.Composite.add(this.physics.engine.world, bodies);
   }
 
@@ -802,10 +819,13 @@ export class RaceSimulation {
         const pigA = this.bodyToPig.get(a.id);
         const pigB = this.bodyToPig.get(b.id);
 
-        // Anti-Glitch Pass-Through for Lasso: cleanly skip ONLY this pig-to-pig pair!
-        if (pigA && pigB && this.passThroughPairs.has(pairKey(a.id, b.id))) {
-          pair.isActive = false;
-          continue;
+        // Smart Start Pass-Through & Lasso Pass-Through: cleanly skip ONLY active pass-through pairs!
+        if (pigA && pigB) {
+          const key = pairKey(a.id, b.id);
+          if (this.startPassThroughPairs.has(key) || this.passThroughPairs.has(key)) {
+            pair.isActive = false;
+            continue;
+          }
         }
 
         if (pigA && b.label.startsWith('terrain:')) {
@@ -838,9 +858,10 @@ export class RaceSimulation {
     });
 
     Matter.Events.on(this.physics.engine, 'collisionActive', (ev) => {
-      if (this.passThroughPairs.size === 0) return;
+      if (this.startPassThroughPairs.size === 0 && this.passThroughPairs.size === 0) return;
       for (const pair of ev.pairs) {
-        if (this.passThroughPairs.has(pairKey(pair.bodyA.id, pair.bodyB.id))) {
+        const key = pairKey(pair.bodyA.id, pair.bodyB.id);
+        if (this.startPassThroughPairs.has(key) || this.passThroughPairs.has(key)) {
           pair.isActive = false;
         }
       }
@@ -864,7 +885,7 @@ export class RaceSimulation {
     if (pig.loadout.itemId !== 'balloon' || !pig.balloonActive) return;
     const it = tuneNorm(pig.loadout.itemTune); // +1 QUICK reinflates faster
     pig.balloonActive = false;
-    pig.balloonPoppedTimer = 3.8 - it * 1.15; // 4.95s (FLOAT) .. 2.65s (QUICK)
+    pig.balloonPoppedTimer = (3.8 - it * 1.15) * this.cdScale; // 4.95s (FLOAT) .. 2.65s (QUICK)
     this.counterStats.balloonPops += 1;
     Matter.Body.setVelocity(pig.body, {
       x: Math.max(0.4, pig.body.velocity.x * 0.78),
@@ -912,18 +933,21 @@ export class RaceSimulation {
     const springCoilSynergy = pig.loadout.moveId === 'spring' ? 1.24 : 1.0;
 
     const forwardBoost = Math.min(
-      3.8,
-      (2.55 - it * 0.55) * Math.max(0.75, impactEnergy) * springCoilSynergy,
+      3.8 * this.hyperPower,
+      (2.55 - it * 0.55) * Math.max(0.75, impactEnergy) * springCoilSynergy * this.hyperPower,
     );
     const upwardBoost =
-      (1.7 + it * 1.15) * Math.max(0.8, impactEnergy) * (springCoilSynergy > 1 ? 1.18 : 1.0);
+      (1.7 + it * 1.15) *
+      Math.max(0.8, impactEnergy) *
+      (springCoilSynergy > 1 ? 1.18 : 1.0) *
+      (this.chaosMode === 'hyper' ? 1.15 : 1.0);
 
     Matter.Body.setVelocity(pig.body, {
-      x: Math.min(7.5, Math.max(pig.body.velocity.x + forwardBoost, 3.85)),
-      y: Math.max(-6.0, Math.min(pig.body.velocity.y, -upwardBoost)),
+      x: Math.min(7.5 * this.hyperPower, Math.max(pig.body.velocity.x + forwardBoost, 3.85 * this.hyperPower)),
+      y: Math.max(-6.6, Math.min(pig.body.velocity.y, -upwardBoost)),
     });
     pig.coilSnap = 1.0;
-    pig.coilCooldown = 0.62;
+    pig.coilCooldown = 0.62 * this.cdScale;
     this.counterStats.coilRebounds += 1;
     this.events.push({
       kind: 'coil_rebound',
@@ -1006,7 +1030,7 @@ export class RaceSimulation {
     const relSpeed = Math.hypot(rvx, rvy);
     if (relSpeed < 0.72) return;
 
-    const chaosScale = this.chaosMode === 'wild' ? 1.38 : 1.0;
+    const chaosScale = this.chaosKnockback;
     const dir = pigA.body.position.x <= pigB.body.position.x ? 1 : -1;
     const rear = dir === 1 ? pigA : pigB;
     const front = dir === 1 ? pigB : pigA;
@@ -1075,7 +1099,7 @@ export class RaceSimulation {
         { id: this.nextPhenomenonId++, x: newX, y: newY, age: 0, maxLife: 0.18 },
       );
 
-      front.itemCooldown = 11.5 + it * 2.5;
+      front.itemCooldown = (11.5 + it * 2.5) * this.cdScale;
       this.counterStats.swapLogs += 1;
       this.events.push({ kind: 'swap_log', x: oldX, y: oldY, pigIndex: front.index });
       return;
@@ -1180,7 +1204,7 @@ export class RaceSimulation {
 
     pig.stats.hayHits += 1;
 
-    const chaosScale = this.chaosMode === 'wild' ? 1.28 : 1.0;
+    const chaosScale = this.chaosMode === 'hyper' ? 1.36 : this.chaosMode === 'wild' ? 1.28 : 1.0;
     const isRoll = pig.loadout.moveId === 'roll';
     const isWheel = pig.loadout.moveId === 'wheel';
     const isKartNoTurbo = pig.loadout.moveId === 'kart' && pig.kartTurboTimer <= 0;
@@ -1278,41 +1302,54 @@ export class RaceSimulation {
     if (this.phase === 'racing') {
       this.raceElapsedSec += dtSec;
 
-      if (!this.pigCollisionsEnabled && this.raceElapsedSec >= 0.42) {
-        let hasDeepOverlap = false;
-        for (let a = 0; a < this.pigs.length; a++) {
-          const pa = this.pigs[a]!.body.position;
-          for (let b = a + 1; b < this.pigs.length; b++) {
-            const pb = this.pigs[b]!.body.position;
-            if (Math.abs(pa.x - pb.x) < 22 && Math.abs(pa.y - pb.y) < 14) {
-              hasDeepOverlap = true;
-              break;
-            }
+      // Smart Pairwise Start Pass-Through:
+      // Re-enable solid collision for pair (i, j) ONLY once their Matter.js bounds are cleanly
+      // separated by >= 4 world units horizontally or vertically.
+      // 4.5s Separation Failsafe: gently ease apart any pair still overlapping after 4.5s!
+      if (this.startPassThroughPairs.size > 0) {
+        const SEPARATION_MARGIN = 4;
+        for (const [key, entry] of this.startPassThroughPairs.entries()) {
+          const { pigA, pigB } = entry;
+          if (pigA.finished || pigB.finished) {
+            this.startPassThroughPairs.delete(key);
+            continue;
           }
-          if (hasDeepOverlap) break;
-        }
+          const bA = pigA.body.bounds;
+          const bB = pigB.body.bounds;
+          const sepX =
+            bA.max.x + SEPARATION_MARGIN <= bB.min.x ||
+            bB.max.x + SEPARATION_MARGIN <= bA.min.x;
+          const sepY =
+            bA.max.y + SEPARATION_MARGIN <= bB.min.y ||
+            bB.max.y + SEPARATION_MARGIN <= bA.min.y;
 
-        if (!hasDeepOverlap || this.raceElapsedSec >= 0.9) {
-          if (hasDeepOverlap) {
-            // Gently separate any remaining overlapping pair by 1px before turning on solid pig collisions
-            const sorted = [...this.pigs].sort((a, b) => a.body.position.x - b.body.position.x);
-            for (let k = 1; k < sorted.length; k++) {
-              const prev = sorted[k - 1]!.body;
-              const cur = sorted[k]!.body;
-              const gap = cur.position.x - prev.position.x;
-              if (gap < 20 && Math.abs(cur.position.y - prev.position.y) < 14) {
-                Matter.Body.setPosition(cur, {
-                  x: cur.position.x + (20 - gap) * 0.35,
-                  y: cur.position.y - 1.5,
-                });
-              }
-            }
+          if (sepX || sepY) {
+            this.startPassThroughPairs.delete(key);
+          } else if (this.raceElapsedSec >= 4.5) {
+            const aAhead =
+              pigA.body.position.x > pigB.body.position.x ||
+              (pigA.body.position.x === pigB.body.position.x && pigA.index < pigB.index);
+            const frontPig = aAhead ? pigA : pigB;
+            const backPig = aAhead ? pigB : pigA;
+            const fx = Math.min(this.track.finishX - 24, frontPig.body.position.x + 0.42);
+            const bx = Math.max(this.track.gateX + 8, backPig.body.position.x - 0.42);
+            Matter.Body.setPosition(frontPig.body, {
+              x: fx,
+              y: Math.min(frontPig.body.position.y, this.clampSafePosition(fx, frontPig.bodyHeight)),
+            });
+            Matter.Body.setPosition(backPig.body, {
+              x: bx,
+              y: Math.min(backPig.body.position.y, this.clampSafePosition(bx, backPig.bodyHeight)),
+            });
+            Matter.Body.setVelocity(frontPig.body, {
+              x: Math.min(6.0 * this.hyperPower, frontPig.body.velocity.x + 0.12),
+              y: frontPig.body.velocity.y,
+            });
+            Matter.Body.setVelocity(backPig.body, {
+              x: Math.max(0.5, backPig.body.velocity.x - 0.12),
+              y: backPig.body.velocity.y,
+            });
           }
-          for (const pig of this.pigs) {
-            pig.body.collisionFilter.mask =
-              CAT_TERRAIN | CAT_PIG | CAT_HAY | CAT_GATE | CAT_OVERPASS;
-          }
-          this.pigCollisionsEnabled = true;
         }
       }
     }
@@ -1330,7 +1367,7 @@ export class RaceSimulation {
       }
     }
 
-    // Decay active slime patches, rolling bombs, explosions, blink trails, lasso ropes, swap flashes, decoy logs, thermals, shockwaves
+    // Decay active slime patches, rolling bombs, explosions, blink trails, lasso ropes, swap flashes, decoy logs, thermals
     for (let i = this.slimePatches.length - 1; i >= 0; i--) {
       const s = this.slimePatches[i]!;
       s.age += dtSec;
@@ -1377,11 +1414,6 @@ export class RaceSimulation {
       this.accelerateNearbyBombs(c.x, c.width * 0.8, dtSec * 2.2);
       if (c.life <= 0) this.thermalColumns.splice(i, 1);
     }
-    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
-      const sw = this.shockwaves[i]!;
-      sw.age += dtSec;
-      if (sw.age >= sw.maxLife) this.shockwaves.splice(i, 1);
-    }
 
     for (const pig of this.pigs) {
       this.updatePigPhysics(pig, dtSec);
@@ -1391,13 +1423,20 @@ export class RaceSimulation {
     this.checkFinishAndWrap();
   }
 
-  private isLeadingPig(pig: PigSimState): boolean {
+  private getPigRank(pig: PigSimState): number {
     const px = pig.body.position.x;
+    let rank = 1;
     for (const other of this.pigs) {
-      if (other.index === pig.index || other.finished) continue;
-      if (other.body.position.x > px + 2) return false;
+      if (other.index === pig.index) continue;
+      if (other.finished || other.body.position.x > px + 2) {
+        rank += 1;
+      }
     }
-    return true;
+    return rank;
+  }
+
+  private isLeadingPig(pig: PigSimState): boolean {
+    return this.getPigRank(pig) === 1;
   }
 
   private dryNearbySlime(cx: number, range: number, amount: number): void {
@@ -1461,7 +1500,7 @@ export class RaceSimulation {
   private detonateBomb(bomb: RollingBomb): void {
     const bx = bomb.body.position.x;
     const by = bomb.body.position.y;
-    const chaosScale = this.chaosMode === 'wild' ? 1.25 : 1.0;
+    const chaosScale = this.chaosMode === 'hyper' ? 1.38 : this.chaosMode === 'wild' ? 1.25 : 1.0;
 
     this.bombExplosions.push({
       id: this.nextPhenomenonId++,
@@ -1629,6 +1668,7 @@ export class RaceSimulation {
     pig.rocketSputterTimer = Math.max(0, pig.rocketSputterTimer - dtSec);
     pig.kartTurboTimer = Math.max(0, pig.kartTurboTimer - dtSec);
     pig.kartSparkTimer = Math.max(0, pig.kartSparkTimer - dtSec);
+    pig.blinkRecoverTimer = Math.max(0, pig.blinkRecoverTimer - dtSec);
     pig.overpassBonkCooldown = Math.max(0, pig.overpassBonkCooldown - dtSec);
     pig.jumpSuppressTimer = Math.max(0, pig.jumpSuppressTimer - dtSec);
     pig.gliderOpen = false;
@@ -1709,38 +1749,66 @@ export class RaceSimulation {
     const progress = this.getPigProgress(pig);
 
     // ------------------------------------------------------------------
-    // 1) Item Active Emitters & Passives (All 15 Physical Items!)
+    // 1) Item Active Emitters & Passives (All 14 Physical Items!)
     // ------------------------------------------------------------------
+    const hp = this.hyperPower;
+    const cd = this.cdScale;
+
     if (itemId === 'slime') {
-      // SLIME: Sticky green goo traps behind pig. STICK (-1) = heavier slow, GLOB (+1) = more frequent drops.
+      // SLIME (Rank-Aware):
+      // - 1st-2nd place: drops sticky green goo behind to slow chasers.
+      // - 3rd-4th place: lobs a short green goo glob ahead to catch leaders + nozzle-recoil forward nudge!
       pig.itemCooldown -= dtSec;
       if (pig.itemCooldown <= 0 && pig.grounded && x > this.track.gateX + 45) {
-        const baseCd = 2.25 - it * 0.62; // 2.87s (STICK) .. 1.63s (GLOB)
+        const baseCd = (2.25 - it * 0.62) * cd; // 2.87s (STICK) .. 1.63s (GLOB)
         pig.itemCooldown = this.rng.range(baseCd * 0.9, baseCd * 1.1);
-        const dropX = x - 14;
+        const rank = this.getPigRank(pig);
+        const chasing = rank >= 3;
+
+        let dropX = x - 14;
+        if (chasing) {
+          // Aim slightly ahead of nearest rival in front if within lob range, otherwise short lob ahead
+          let lobX = x + 64 + it * 12;
+          let bestAheadDx = 140;
+          for (const other of this.pigs) {
+            if (other.index === pig.index || other.finished) continue;
+            const dx = other.body.position.x - x;
+            if (dx >= 34 && dx <= bestAheadDx) {
+              bestAheadDx = dx;
+              lobX = other.body.position.x + 24;
+            }
+          }
+          dropX = Math.min(this.track.finishX - 24, lobX);
+        }
+
         const dropSample = sampleSurfaceAt(this.track, dropX);
         const dropY = sampleHeightAt(this.track.samples, this.track.sampleStep, dropX);
 
-        // Small nozzle squirt forward nudge
+        // Nozzle recoil nudge forward (punchier while chasing in 3rd-4th!)
+        const recoilKick = (chasing ? 0.56 : 0.30) * hp;
         Matter.Body.setVelocity(body, {
-          x: Math.min(4.8, body.velocity.x + 0.32),
+          x: Math.min(5.0 * hp, body.velocity.x + recoilKick),
           y: body.velocity.y,
         });
 
-        if (this.slimePatches.length < 34 && dropSample.surface !== 'stream') {
+        if (this.slimePatches.length < 36 && dropSample.surface !== 'stream') {
           this.slimePatches.push({
             id: this.nextPhenomenonId++,
             x: dropX,
             y: dropY,
             slopeRad: dropSample.slopeRad,
-            radius: 30,
+            radius: chasing ? 32 : 30,
             ownerSlot: pig.slotIndex,
-            slowFactor: 0.64 + it * 0.09, // 0.55 (STICK) .. 0.73 (GLOB)
+            slowFactor: Math.max(0.45, (0.64 + it * 0.09) - (this.chaosMode === 'hyper' ? 0.06 : 0)),
             age: 0,
             life: 14.5,
             maxLife: 14.5,
           });
-          this.counterStats.slimeDrops += 1;
+          if (chasing) {
+            this.counterStats.slimeLobs += 1;
+          } else {
+            this.counterStats.slimeDrops += 1;
+          }
         }
         this.events.push({ kind: 'slime_drop', x: dropX, y: dropY - 2, pigIndex: pig.index });
       }
@@ -1748,11 +1816,11 @@ export class RaceSimulation {
       // BOMB: Rolling fuse bomb behind pig. SHORT (-1) = short close fuse, ROLL (+1) = longer rolling downhill fuse.
       pig.itemCooldown -= dtSec;
       if (pig.itemCooldown <= 0 && x > this.track.gateX + 55) {
-        pig.itemCooldown = this.rng.range(3.15, 3.85);
-        if (this.bombs.length < 14) {
+        pig.itemCooldown = this.rng.range(3.15, 3.85) * cd;
+        if (this.bombs.length < 16) {
           const bx = x - 16;
           const by = y - 3;
-          const fuse = 1.65 + it * 0.65; // 1.0s (SHORT) .. 2.3s (ROLL)
+          const fuse = (1.65 + it * 0.65) * (this.chaosMode === 'hyper' ? 0.82 : 1.0); // 1.0s (SHORT) .. 2.3s (ROLL)
           const bombBody = Matter.Bodies.circle(bx, by, 6.5, {
             density: 0.0022,
             friction: 0.05,
@@ -1766,7 +1834,7 @@ export class RaceSimulation {
           });
           Matter.Body.setVelocity(bombBody, {
             x: Math.max(-1.2, body.velocity.x * 0.35 - 0.55),
-            y: -1.6,
+            y: -1.6 * (this.chaosMode === 'hyper' ? 1.15 : 1.0),
           });
           Matter.Composite.add(this.physics.engine.world, bombBody);
           this.bombs.push({
@@ -1785,7 +1853,7 @@ export class RaceSimulation {
       // LASSO: Casts visible pixel rope onto rival ahead, yanks hard with ZERO-GLITCH pairwise pass-through!
       pig.itemCooldown -= dtSec;
       if (pig.itemCooldown <= 0 && x > this.track.gateX + 50) {
-        const maxRange = 175 + it * 45; // 130 (YANK) .. 220 (REACH)
+        const maxRange = (175 + it * 45) * (this.chaosMode === 'hyper' ? 1.15 : 1.0); // 130 (YANK) .. 220 (REACH)
         let target: PigSimState | null = null;
         let bestDx = maxRange;
         for (const other of this.pigs) {
@@ -1799,18 +1867,18 @@ export class RaceSimulation {
         }
 
         if (target) {
-          pig.itemCooldown = this.rng.range(2.65, 3.25);
+          pig.itemCooldown = this.rng.range(2.65, 3.25) * cd;
           // Add (Pig A, Target B) to pairwise collision-ignore set so they cleanly pass THROUGH each other!
           const key = pairKey(body.id, target.body.id);
           this.passThroughPairs.set(key, { pigA: pig, pigB: target, timer: 0.44 });
 
           const anchorResist = target.loadout.itemId === 'anchor' ? 0.42 : 1.0;
-          const pullBoost = (2.05 - it * 0.35) * (0.55 + 0.45 * anchorResist);
-          const yankBack = (1.45 - it * 0.28) * anchorResist;
+          const pullBoost = (2.05 - it * 0.35) * (0.55 + 0.45 * anchorResist) * hp;
+          const yankBack = (1.45 - it * 0.28) * anchorResist * hp;
 
           Matter.Body.setVelocity(body, {
-            x: Math.min(6.3, Math.max(body.velocity.x + pullBoost, 4.3)),
-            y: Math.min(body.velocity.y, -2.05),
+            x: Math.min(6.3 * hp, Math.max(body.velocity.x + pullBoost, 4.3 * hp)),
+            y: Math.min(body.velocity.y, -2.05 * (this.chaosMode === 'hyper' ? 1.12 : 1.0)),
           });
           Matter.Body.setVelocity(target.body, {
             x: Math.max(0.45, target.body.velocity.x - yankBack),
@@ -1831,11 +1899,11 @@ export class RaceSimulation {
           this.events.push({ kind: 'lasso_yank', x: x + 10, y: y - 3, pigIndex: pig.index });
         } else {
           // No rival in range: light forward terrain/hay tug so leading Lasso stays responsive
-          pig.itemCooldown = this.rng.range(2.4, 2.9);
+          pig.itemCooldown = this.rng.range(2.4, 2.9) * cd;
           const hookX = x + 64;
           const hookY = sampleHeightAt(this.track.samples, this.track.sampleStep, hookX) - 6;
           Matter.Body.setVelocity(body, {
-            x: Math.min(4.9, body.velocity.x + 0.72),
+            x: Math.min(4.9 * hp, body.velocity.x + 0.72 * hp),
             y: Math.min(body.velocity.y, -0.5),
           });
           this.lassoLinks.push({
@@ -1854,7 +1922,7 @@ export class RaceSimulation {
       // SWAP: Chasing (2nd-4th) swaps positions with nearest rival ahead; disabled <18% and >92% finish!
       pig.itemCooldown -= dtSec;
       if (pig.itemCooldown <= 0 && progress >= 0.18 && progress <= 0.92 && !this.isLeadingPig(pig)) {
-        const maxRange = 240 + it * 140; // 100 (NEAR) .. 380 (FAR)
+        const maxRange = (240 + it * 140) * (this.chaosMode === 'hyper' ? 1.2 : 1.0); // 100 (NEAR) .. 380 (FAR)
         let target: PigSimState | null = null;
         let bestDx = maxRange;
         for (const other of this.pigs) {
@@ -1882,11 +1950,11 @@ export class RaceSimulation {
 
           // Keep moderate forward momentum & zero erratic spin
           Matter.Body.setVelocity(body, {
-            x: Math.max(2.3, Math.min(3.8, body.velocity.x)),
+            x: Math.max(2.3 * hp, Math.min(3.8 * hp, body.velocity.x)),
             y: -0.25,
           });
           Matter.Body.setVelocity(target.body, {
-            x: Math.max(1.9, Math.min(3.5, target.body.velocity.x)),
+            x: Math.max(1.9, Math.min(3.5 * hp, target.body.velocity.x)),
             y: -0.25,
           });
           Matter.Body.setAngularVelocity(body, 0);
@@ -1900,7 +1968,7 @@ export class RaceSimulation {
             { id: this.nextPhenomenonId++, x: oldBx, y: oldBy, age: 0, maxLife: 0.18 },
           );
 
-          pig.itemCooldown = 11.5 + it * 2.5; // 9.0s (NEAR) .. 14.0s (FAR) => 1-2 per heat max!
+          pig.itemCooldown = (11.5 + it * 2.5) * cd; // 9.0s (NEAR) .. 14.0s (FAR) => faster in HYPER!
           this.counterStats.swapTriggers += 1;
           this.events.push({ kind: 'swap_implode', x: oldBx, y: newAy, pigIndex: pig.index });
         }
@@ -1909,17 +1977,17 @@ export class RaceSimulation {
       pig.itemCooldown -= dtSec;
       // Creek water prevents venting flame thermals while inside the stream!
       if (pig.itemCooldown <= 0 && x > this.track.gateX + 40 && pig.surface !== 'stream') {
-        pig.itemCooldown = this.rng.range(2.1, 2.8);
+        pig.itemCooldown = this.rng.range(2.1, 2.8) * cd;
         const colX = x - 18;
         const colBaseY = sampleHeightAt(this.track.samples, this.track.sampleStep, colX);
-        if (this.thermalColumns.length < 24) {
+        if (this.thermalColumns.length < 28) {
           this.thermalColumns.push({
             id: this.nextPhenomenonId++,
             x: colX,
             baseY: colBaseY,
             width: 48 + it * 18,
             height: 110 - it * 14,
-            strength: 1.05 - it * 0.28,
+            strength: (1.05 - it * 0.28) * (this.chaosMode === 'hyper' ? 1.18 : 1.0),
             ownerSlot: pig.slotIndex,
             age: 0,
             life: 4.8,
@@ -1934,7 +2002,7 @@ export class RaceSimulation {
       }
     } else if (itemId === 'magnet') {
       // MAGNET: Tugs wearer forward toward nearest rival within forward range & gently drags target back!
-      const maxRange = 115 + it * 42; // 73 (PULL) .. 157 (REACH)
+      const maxRange = (115 + it * 42) * (this.chaosMode === 'hyper' ? 1.15 : 1.0); // 73 (PULL) .. 157 (REACH)
       let target: PigSimState | null = null;
       let bestDx = maxRange;
       for (const other of this.pigs) {
@@ -1947,12 +2015,12 @@ export class RaceSimulation {
         }
       }
       if (target) {
-        const pullMag = (0.00024 - it * 0.00007) * body.mass; // PULL (-1) = stronger yank
-        if (body.velocity.x < 3.55) {
+        const pullMag = (0.00024 - it * 0.00007) * body.mass * hp; // PULL (-1) = stronger yank
+        if (body.velocity.x < 3.55 * hp) {
           Matter.Body.applyForce(body, body.position, { x: pullMag, y: 0 });
         }
         Matter.Body.applyForce(target.body, target.body.position, {
-          x: -0.00009 * target.body.mass,
+          x: -0.00009 * target.body.mass * hp,
           y: 0,
         });
         this.magnetLinks.push({
@@ -1963,7 +2031,7 @@ export class RaceSimulation {
         });
         pig.itemCooldown -= dtSec;
         if (pig.itemCooldown <= 0) {
-          pig.itemCooldown = 0.45;
+          pig.itemCooldown = 0.45 * cd;
           this.counterStats.magnetTugs += 1;
           this.events.push({ kind: 'magnet_tug', x: x + 12, y: y - 4, pigIndex: pig.index });
         }
@@ -1977,9 +2045,8 @@ export class RaceSimulation {
         this.events.push({ kind: 'chili_ignite', x, y: y - 6, pigIndex: pig.index, intensity: 1.0 });
       }
       if (pig.chiliActive) {
-        // Lightly trimmed (~9%) unconditional speed cap while keeping exciting red-hot finish surge
-        const thrust = (0.00072 - it * 0.00021) * body.mass;
-        const cap = 4.28 - it * 0.4;
+        const thrust = (0.00072 - it * 0.00021) * body.mass * hp;
+        const cap = (4.28 - it * 0.4) * hp;
         if (body.velocity.x < cap) {
           Matter.Body.applyForce(body, body.position, {
             x: tangentX * thrust,
@@ -1988,61 +2055,20 @@ export class RaceSimulation {
         }
         pig.itemCooldown -= dtSec;
         if (pig.itemCooldown <= 0) {
-          pig.itemCooldown = 0.14;
-          this.events.push({ kind: 'chili_steam', x: x + 10, y: y - 4, pigIndex: pig.index, intensity: 0.6 });
-        }
-      }
-    } else if (itemId === 'horn') {
-      // HORN: Wider shockwave ring drops flyers & gives honking pig a startle/recoil forward kick!
-      pig.itemCooldown -= dtSec;
-      if (pig.itemCooldown <= 0 && x > this.track.gateX + 45) {
-        pig.itemCooldown = this.rng.range(2.5, 3.15);
-        const radius = 108 + it * 38; // 70 (BLAST) .. 146 (WIDE)
-        const power = 1.18 - it * 0.3; // 1.48 (BLAST) .. 0.88 (WIDE)
-        this.shockwaves.push({
-          id: this.nextPhenomenonId++,
-          x,
-          y,
-          maxRadius: radius,
-          age: 0,
-          maxLife: 0.45,
-        });
-        // Startle/recoil forward momentum boost even when separated from the pack!
-        Matter.Body.setVelocity(body, {
-          x: Math.min(5.2, body.velocity.x + 0.58 + (1 - it) * 0.08),
-          y: Math.min(body.velocity.y, -0.4),
-        });
-        this.counterStats.hornBlasts += 1;
-        this.events.push({ kind: 'horn_blast', x, y, pigIndex: pig.index, intensity: power });
-
-        for (const other of this.pigs) {
-          if (other.index === pig.index || other.finished) continue;
-          const dx = other.body.position.x - x;
-          const dy = other.body.position.y - y;
-          const dist = Math.hypot(dx, dy);
-          if (dist <= radius) {
-            const falloff = Math.max(0.35, 1 - dist / radius);
-            const pushSign = dx >= 0 ? 1 : -1;
-            const dropY = !other.grounded ? 2.4 * power * falloff : -0.6 * falloff;
-            Matter.Body.setVelocity(other.body, {
-              x: Math.max(0.4, other.body.velocity.x + pushSign * 0.75 * power * falloff - 0.5 * falloff),
-              y: Math.min(5.5, other.body.velocity.y + dropY),
-            });
-            Matter.Body.setAngularVelocity(other.body, other.body.angularVelocity + pushSign * 0.14 * power);
-            pig.stats.bumpsCaused += 1;
-          }
+          pig.itemCooldown = 0.13 * cd;
+          this.events.push({ kind: 'chili_steam', x: x + 10, y: y - 4, pigIndex: pig.index, intensity: 0.75 });
         }
       }
     } else if (itemId === 'fan') {
-      // FAN: Lightly trimmed (~10%) self-thrust + strong rear gust pushing rivals (or lifting Gliders!)
-      const selfPush = (0.00024 - it * 0.000085) * body.mass; // PUSH (-1) stronger self-thrust
-      if (body.velocity.x < 3.4 - it * 0.12) {
+      // FAN: Self-thrust + strong rear gust pushing rivals (or lifting Gliders!)
+      const selfPush = (0.00024 - it * 0.000085) * body.mass * hp; // PUSH (-1) stronger self-thrust
+      if (body.velocity.x < (3.4 - it * 0.12) * hp) {
         Matter.Body.applyForce(body, body.position, {
           x: tangentX * selfPush,
           y: tangentY * selfPush * 0.5,
         });
       }
-      const gustPower = 0.00058 + it * 0.00024; // GUST (+1) stronger rear knockback
+      const gustPower = (0.00058 + it * 0.00024) * hp; // GUST (+1) stronger rear knockback
       for (const other of this.pigs) {
         if (other.index === pig.index || other.finished) continue;
         const behindDx = x - other.body.position.x;
@@ -2052,8 +2078,8 @@ export class RaceSimulation {
             // PHYSICAL COUNTER: Fan gust feeds extra lift to a trailing Glider!
             other.gliderOpen = true;
             Matter.Body.applyForce(other.body, other.body.position, {
-              x: 0.00035 * other.body.mass,
-              y: -0.0012 * other.body.mass,
+              x: 0.00035 * other.body.mass * hp,
+              y: -0.0012 * other.body.mass * hp,
             });
           } else {
             Matter.Body.applyForce(other.body, other.body.position, {
@@ -2062,7 +2088,7 @@ export class RaceSimulation {
             });
           }
           if (pig.fanEmitTimer <= 0) {
-            pig.fanEmitTimer = 0.45;
+            pig.fanEmitTimer = 0.45 * cd;
             this.counterStats.fanGusts += 1;
             this.events.push({ kind: 'fan_gust', x: x - 14, y, pigIndex: pig.index });
           }
@@ -2072,18 +2098,18 @@ export class RaceSimulation {
       // ANCHOR: Digs in on uphills/mud preventing backward slip!
       if (pig.grounded && (isUphill || pig.surface === 'mud')) {
         pig.anchorDropped = true;
-        const gripBonus = (0.00042 - it * 0.00014) * body.mass; // GRIP (-1) strongest uphill pull
-        if (body.velocity.x < 3.0) {
+        const gripBonus = (0.00042 - it * 0.00014) * body.mass * hp; // GRIP (-1) strongest uphill pull
+        if (body.velocity.x < 3.0 * hp) {
           Matter.Body.applyForce(body, body.position, {
             x: tangentX * gripBonus,
             y: tangentY * gripBonus * 0.75,
           });
         }
-        if (body.velocity.x < 1.1) {
-          Matter.Body.setVelocity(body, { x: 1.1, y: body.velocity.y });
+        if (body.velocity.x < 1.1 * hp) {
+          Matter.Body.setVelocity(body, { x: 1.1 * hp, y: body.velocity.y });
         }
         if (pig.anchorDigTimer <= 0 && body.velocity.x > 0.7) {
-          pig.anchorDigTimer = 0.55;
+          pig.anchorDigTimer = 0.55 * cd;
           this.events.push({ kind: 'anchor_dig', x: x - 8, y: groundY - 2, pigIndex: pig.index });
         }
       }
@@ -2097,11 +2123,11 @@ export class RaceSimulation {
         }
       }
       if (pig.balloonActive) {
-        const lift = (0.00055 - it * 0.00015) * body.mass; // FLOAT (-1) lighter gravity
+        const lift = (0.00055 - it * 0.00015) * body.mass * (this.chaosMode === 'hyper' ? 1.12 : 1.0);
         const ceilingY = groundY - 62;
         if (y > ceilingY) {
           Matter.Body.applyForce(body, body.position, {
-            x: body.velocity.x < 3.7 ? 0.00024 * body.mass : 0,
+            x: body.velocity.x < 3.7 * hp ? 0.00024 * body.mass * hp : 0,
             y: -lift,
           });
         }
@@ -2131,15 +2157,15 @@ export class RaceSimulation {
     // Track slick downhill surface ('oil') still rewards Skis & Kart!
     if (pig.grounded && pig.surface === 'oil') {
       if (itemId === 'skis') {
-        const surgeStrength = (0.00142 - it * 0.00038) * body.mass;
-        if (body.velocity.x < 5.6 - it * 0.45) {
+        const surgeStrength = (0.00142 - it * 0.00038) * body.mass * hp;
+        if (body.velocity.x < (5.6 - it * 0.45) * hp) {
           Matter.Body.applyForce(body, body.position, {
             x: tangentX * surgeStrength,
             y: tangentY * surgeStrength * 0.7,
           });
         }
         if (pig.skisSurgeTimer <= 0) {
-          pig.skisSurgeTimer = 0.35;
+          pig.skisSurgeTimer = 0.35 * cd;
           this.counterStats.skisOnSlick += 1;
           this.events.push({ kind: 'skis_surge', x, y: groundY - 2, pigIndex: pig.index });
         }
@@ -2161,9 +2187,9 @@ export class RaceSimulation {
     if (inThermal) {
       if (itemId === 'glider') {
         pig.gliderOpen = true;
-        const liftForce = (0.00215 - it * 0.00042) * inThermal.strength * body.mass;
-        const glideForward = (0.00105 + it * 0.00035) * inThermal.strength * body.mass;
-        if (body.velocity.y > -3.8 && distToGround < 86) {
+        const liftForce = (0.00215 - it * 0.00042) * inThermal.strength * body.mass * hp;
+        const glideForward = (0.00105 + it * 0.00035) * inThermal.strength * body.mass * hp;
+        if (body.velocity.y > -3.8 * (this.chaosMode === 'hyper' ? 1.12 : 1.0) && distToGround < 86) {
           Matter.Body.applyForce(body, body.position, {
             x: glideForward,
             y: -liftForce,
@@ -2192,11 +2218,11 @@ export class RaceSimulation {
     if (itemId === 'glider' && !pig.grounded && distToGround > 14 && body.velocity.y > -0.35) {
       pig.gliderOpen = true;
       const altitudeFactor = distToGround > 74 ? 0.35 : 1.0;
-      const liftCancel = (0.00068 - it * 0.00022) * body.mass * altitudeFactor;
-      const swoopForward = (0.0004 + it * 0.00018) * body.mass;
-      const glideDrag = body.velocity.x > 3.7 ? -0.00018 * body.mass : 0;
+      const liftCancel = (0.00068 - it * 0.00022) * body.mass * altitudeFactor * (this.chaosMode === 'hyper' ? 1.1 : 1.0);
+      const swoopForward = (0.0004 + it * 0.00018) * body.mass * hp;
+      const glideDrag = body.velocity.x > 3.7 * hp ? -0.00018 * body.mass : 0;
       Matter.Body.applyForce(body, body.position, {
-        x: (body.velocity.x < 4.4 ? swoopForward : 0) + glideDrag,
+        x: (body.velocity.x < 4.4 * hp ? swoopForward : 0) + glideDrag,
         y: -liftCancel,
       });
       if (pig.flameHitCooldown <= 0) {
@@ -2256,12 +2282,14 @@ export class RaceSimulation {
               : moveId === 'wheel'
                 ? 0.42 - mt * 0.24
                 : moveId === 'kart'
-                  ? 0.22 + mt * 0.22
+                  ? 0.40 + mt * 0.16
                   : moveId === 'rocket'
                     ? 0.26
-                    : moveId === 'spring' || moveId === 'blink'
+                    : moveId === 'spring'
                       ? 0.48
-                      : 0.42;
+                      : moveId === 'blink'
+                        ? 0.36
+                        : 0.42;
 
     if (pig.grounded) {
       let surfaceDamp = 0.013;
@@ -2271,9 +2299,9 @@ export class RaceSimulation {
         // Shallow Creek: Skis & Flap skim smoothly; heavy Roll drags; normal pigs splash moderately
         if (itemId === 'skis' || moveId === 'flap') {
           surfaceDamp = 0.004;
-          if (itemId === 'skis' && body.velocity.x < 4.35) {
+          if (itemId === 'skis' && body.velocity.x < 4.35 * hp) {
             Matter.Body.applyForce(body, body.position, {
-              x: tangentX * 0.00052 * body.mass,
+              x: tangentX * 0.00052 * body.mass * hp,
               y: 0,
             });
           }
@@ -2293,9 +2321,9 @@ export class RaceSimulation {
         surfaceDamp *= 0.65;
       }
 
-      // Temporary sticky green Slime slow drag (~1.4s; extra sticky for Kart!)
+      // Temporary sticky green Slime slow drag (~1.4s; slightly stickier for Kart)
       if (pig.slimeSlowTimer > 0) {
-        const kartPenalty = moveId === 'kart' ? 1.35 : 1.0;
+        const kartPenalty = moveId === 'kart' ? 1.2 : 1.0;
         surfaceDamp += (1 - pig.slimeSlowFactor) * 0.088 * kartPenalty;
         if (pig.slimeDripTimer <= 0 && body.velocity.x > 0.5) {
           pig.slimeDripTimer = 0.24;
@@ -2334,7 +2362,8 @@ export class RaceSimulation {
       const oilPush =
         Math.sin(pig.slopeRad) *
         body.mass *
-        (itemId === 'skis' ? 0.00145 : moveId === 'kart' ? 0.00135 : 0.0011);
+        (itemId === 'skis' ? 0.00145 : moveId === 'kart' ? 0.00135 : 0.0011) *
+        hp;
       Matter.Body.applyForce(body, body.position, {
         x: tangentX * oilPush,
         y: tangentY * oilPush,
@@ -2422,8 +2451,11 @@ export class RaceSimulation {
     }
 
     // Safety clamps (zero NaN / explosions)
-    const clampedVx = Math.max(-3.5, Math.min(8.8, body.velocity.x));
-    const clampedVy = Math.max(-9.5, Math.min(10.5, body.velocity.y));
+    const maxVx = this.chaosMode === 'hyper' ? 10.6 : 8.8;
+    const minVy = this.chaosMode === 'hyper' ? -10.8 : -9.5;
+    const maxVy = this.chaosMode === 'hyper' ? 11.4 : 10.5;
+    const clampedVx = Math.max(-3.8, Math.min(maxVx, body.velocity.x));
+    const clampedVy = Math.max(minVy, Math.min(maxVy, body.velocity.y));
     if (clampedVx !== body.velocity.x || clampedVy !== body.velocity.y) {
       Matter.Body.setVelocity(body, { x: clampedVx, y: clampedVy });
     }
@@ -2452,16 +2484,17 @@ export class RaceSimulation {
     const body = pig.body;
     if (!pig.grounded) return;
 
+    const hp = this.hyperPower;
     const mudGrip = 0.92 - mt * 0.12;
     const surfaceGrip = pig.surface === 'oil' ? 0.34 : pig.surface === 'mud' ? mudGrip : 1.0;
     const uphillStr = (1.68 - mt * 0.24) * skisMod;
-    const flatSpeed = 3.24 + mt * 0.24;
+    const flatSpeed = (3.24 + mt * 0.24) * hp;
     const targetSpeed = isUphill ? flatSpeed * (0.95 - mt * 0.04) : flatSpeed;
-    const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.00112 * uphillStr : 0;
+    const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.00112 * uphillStr * hp : 0;
     const speedGap = Math.max(0, targetSpeed - body.velocity.x);
 
     if (speedGap > 0) {
-      const f = (0.00062 * (0.3 + speedGap * 0.45) * surfaceGrip + uphillComp) * body.mass;
+      const f = (0.00062 * hp * (0.3 + speedGap * 0.45) * surfaceGrip + uphillComp) * body.mass;
       Matter.Body.applyForce(body, body.position, {
         x: tangentX * f,
         y: tangentY * f * 0.85,
@@ -2470,9 +2503,9 @@ export class RaceSimulation {
 
     pig.trotTimer -= dtSec;
     if (pig.trotTimer <= 0) {
-      pig.trotTimer = 0.155 - mt * 0.02;
+      pig.trotTimer = (0.155 - mt * 0.02) * this.cdScale;
       if (body.velocity.x < targetSpeed * 1.02) {
-        const kick = (isUphill ? 0.26 - mt * 0.04 : 0.16 + mt * 0.03) * surfaceGrip;
+        const kick = (isUphill ? 0.26 - mt * 0.04 : 0.16 + mt * 0.03) * surfaceGrip * hp;
         Matter.Body.setVelocity(body, {
           x: body.velocity.x + tangentX * kick,
           y: body.velocity.y + Math.min(-0.08, tangentY * kick),
@@ -2492,6 +2525,7 @@ export class RaceSimulation {
     skisMod: number,
   ): void {
     const body = pig.body;
+    const hp = this.hyperPower;
     const u = (mt + 1) * 0.5; // 0 = BLAST (notch 1), 1 = BURN (notch 5)
     const isWet = pig.rocketWetTimer > 0;
 
@@ -2503,11 +2537,11 @@ export class RaceSimulation {
     if (pig.grounded && pig.burstRemaining <= 0) {
       const grip = pig.surface === 'oil' ? 0.3 : pig.surface === 'mud' ? 0.42 : 1.0;
       const uphillComp = isUphill
-        ? Math.abs(Math.sin(pig.slopeRad)) * (0.00084 + u * 0.00018) * skisMod
+        ? Math.abs(Math.sin(pig.slopeRad)) * (0.00084 + u * 0.00018) * skisMod * hp
         : 0;
-      const speedGap = Math.max(0, 2.42 + u * 0.1 - body.velocity.x);
+      const speedGap = Math.max(0, (2.42 + u * 0.1) * hp - body.velocity.x);
       if (speedGap > 0) {
-        const f = (0.00044 * (0.32 + speedGap * 0.45) * grip + uphillComp * grip) * body.mass;
+        const f = (0.00044 * hp * (0.32 + speedGap * 0.45) * grip + uphillComp * grip) * body.mass;
         Matter.Body.applyForce(body, body.position, {
           x: tangentX * f,
           y: tangentY * f * 0.8,
@@ -2536,9 +2570,8 @@ export class RaceSimulation {
       );
       const thrustAngle = clampedAngle - (underOverpass ? 0.14 : 0.03);
 
-      // Milestone 8 Nerf (~14% lower thrust & top-speed ceiling)
-      let thrustMag = (0.00134 - u * 0.00015) * body.mass;
-      let capVx = 4.65 - u * 0.55; // 4.65 (BLAST) .. 4.10 (BURN)
+      let thrustMag = (0.00134 - u * 0.00015) * body.mass * hp;
+      let capVx = (4.65 - u * 0.55) * hp; // 4.65 (BLAST) .. 4.10 (BURN)
 
       // MUD Counter: heavy mud drag noticeably cuts rocket forward acceleration!
       if (pig.grounded && pig.surface === 'mud') {
@@ -2569,13 +2602,13 @@ export class RaceSimulation {
         // BLAST (u=0): 0.70s burst + 3.35s cooldown (~4.05s cycle)
         // BURN  (u=1): 0.30s burst + 0.78s cooldown (~1.08s cycle -> ~3.7x faster firing cadence!)
         pig.burstRemaining = 0.7 - u * 0.4;
-        const baseCd = 3.35 - u * 2.57;
+        const baseCd = (3.35 - u * 2.57) * this.cdScale;
         pig.actionCooldown = this.rng.range(baseCd * 0.92, baseCd * 1.08);
         pig.rocketBurstCount += 1;
 
         // Brisk ignition chug pulse for BURN (trimmed peak speed)
-        if (u > 0.25 && body.velocity.x < 4.15) {
-          const chugKick = (isUphill ? 0.2 : 0.13) * u * (pig.surface === 'mud' ? 0.55 : 1.0);
+        if (u > 0.25 && body.velocity.x < 4.15 * hp) {
+          const chugKick = (isUphill ? 0.2 : 0.13) * u * (pig.surface === 'mud' ? 0.55 : 1.0) * hp;
           Matter.Body.setVelocity(body, {
             x: body.velocity.x + tangentX * chugKick,
             y: body.velocity.y + Math.min(0, tangentY * chugKick * 0.6),
@@ -2605,14 +2638,15 @@ export class RaceSimulation {
     skisMod: number,
   ): void {
     const body = pig.body;
+    const hp = this.hyperPower;
     pig.actionCooldown = Math.max(0, pig.actionCooldown - dtSec);
 
     if (pig.grounded) {
       const grip = pig.surface === 'oil' ? 0.28 : pig.surface === 'mud' ? 0.52 : 1.0;
-      const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.00075 * skisMod : 0;
-      const speedGap = Math.max(0, 2.34 + mt * 0.16 - body.velocity.x);
+      const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.00075 * skisMod * hp : 0;
+      const speedGap = Math.max(0, (2.34 + mt * 0.16) * hp - body.velocity.x);
       if (speedGap > 0) {
-        const f = (0.0004 * (0.3 + speedGap * 0.42) * grip + uphillComp) * body.mass;
+        const f = (0.0004 * hp * (0.3 + speedGap * 0.42) * grip + uphillComp) * body.mass;
         Matter.Body.applyForce(body, body.position, {
           x: tangentX * f,
           y: tangentY * f * 0.78,
@@ -2623,17 +2657,17 @@ export class RaceSimulation {
         const inMudOrCobble = pig.surface === 'mud' || pig.surface === 'cobble';
         const baseVx = inMudOrCobble ? 3.12 : isUphill ? 2.6 : 2.94;
         const baseVy = inMudOrCobble ? -4.1 : isUphill ? -3.85 : -3.55;
-        const hopVx = baseVx + mt * 0.18;
-        const hopVy = baseVy + mt * 0.6;
+        const hopVx = (baseVx + mt * 0.18) * hp;
+        const hopVy = (baseVy + mt * 0.6) * (this.chaosMode === 'hyper' ? 1.12 : 1.0);
 
         Matter.Body.setVelocity(body, {
-          x: Math.max(body.velocity.x + 0.45, hopVx),
+          x: Math.max(body.velocity.x + 0.45 * hp, hopVx),
           y: Math.min(body.velocity.y - 1.05, hopVy),
         });
         Matter.Body.setAngularVelocity(body, -0.045);
         pig.hopStretch = 1.0;
 
-        const baseCd = 0.96 - mt * 0.24;
+        const baseCd = (0.96 - mt * 0.24) * this.cdScale;
         pig.actionCooldown = this.rng.range(baseCd * 0.9, baseCd * 1.1);
 
         this.events.push({
@@ -2643,8 +2677,8 @@ export class RaceSimulation {
           pigIndex: pig.index,
         });
       }
-    } else if (body.velocity.x < 2.2) {
-      Matter.Body.applyForce(body, body.position, { x: 0.00024 * body.mass, y: 0 });
+    } else if (body.velocity.x < 2.2 * hp) {
+      Matter.Body.applyForce(body, body.position, { x: 0.00024 * body.mass * hp, y: 0 });
     }
   }
 
@@ -2661,26 +2695,28 @@ export class RaceSimulation {
     const body = pig.body;
     if (!pig.grounded) return;
 
-    const targetSpin = isDownhill ? 0.27 : isUphill ? 0.15 + mt * 0.03 : 0.21;
+    const hp = this.hyperPower;
+    const targetSpin = (isDownhill ? 0.27 : isUphill ? 0.15 + mt * 0.03 : 0.21) * (this.chaosMode === 'hyper' ? 1.15 : 1.0);
     if (body.angularVelocity < targetSpin) {
-      Matter.Body.setAngularVelocity(body, body.angularVelocity + 0.017);
+      Matter.Body.setAngularVelocity(body, body.angularVelocity + 0.017 * hp);
     }
 
     const surfaceGrip =
       pig.surface === 'oil' ? 0.56 : pig.surface === 'stream' ? 0.52 : pig.surface === 'mud' ? 0.7 : 1.0;
     const uphillStr = (0.96 + mt * 0.28) * skisMod;
-    const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.00076 * uphillStr : 0;
+    const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.00076 * uphillStr * hp : 0;
     const slopeMult = isDownhill ? 1.68 - mt * 0.25 : isUphill ? uphillStr : 1.08;
-    const targetSpeed = isDownhill
-      ? 4.6 - mt * 0.38
-      : isUphill
-        ? 2.52 + mt * 0.34
-        : 3.18;
+    const targetSpeed =
+      (isDownhill
+        ? 4.6 - mt * 0.38
+        : isUphill
+          ? 2.52 + mt * 0.34
+          : 3.18) * hp;
     const speedGap = Math.max(0, targetSpeed - body.velocity.x);
 
     if (speedGap > 0) {
       const f =
-        (0.00068 * (0.32 + speedGap * 0.45) * surfaceGrip * slopeMult + uphillComp) * body.mass;
+        (0.00068 * hp * (0.32 + speedGap * 0.45) * surfaceGrip * slopeMult + uphillComp) * body.mass;
       Matter.Body.applyForce(body, body.position, {
         x: tangentX * f,
         y: tangentY * f * 0.8,
@@ -2699,6 +2735,7 @@ export class RaceSimulation {
     skisMod: number,
   ): void {
     const body = pig.body;
+    const hp = this.hyperPower;
     const canDigHere =
       pig.grounded && pig.surface !== 'stream' && pig.surface !== 'wood_ramp';
 
@@ -2707,15 +2744,15 @@ export class RaceSimulation {
       if (!canDigHere || pig.burrowTimer <= 0) {
         pig.burrowing = false;
         body.collisionFilter.mask = CAT_TERRAIN | CAT_PIG | CAT_HAY | CAT_OVERPASS;
-        pig.actionCooldown = this.rng.range(1.75, 2.35) - mt * 0.35;
+        pig.actionCooldown = (this.rng.range(1.75, 2.35) - mt * 0.35) * this.cdScale;
         if (pig.surface === 'stream' || pig.surface === 'wood_ramp') {
-          Matter.Body.setVelocity(body, { x: Math.max(1.8, body.velocity.x), y: -1.4 });
+          Matter.Body.setVelocity(body, { x: Math.max(1.8 * hp, body.velocity.x), y: -1.4 });
         }
       } else {
-        const burrowSpeed = 3.05 + mt * 0.18;
+        const burrowSpeed = (3.05 + mt * 0.18) * hp;
         const speedGap = Math.max(0, burrowSpeed - body.velocity.x);
         const f =
-          (0.00062 * (0.35 + speedGap * 0.48) + (isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.00105 : 0)) *
+          (0.00062 * hp * (0.35 + speedGap * 0.48) + (isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.00105 * hp : 0)) *
           body.mass;
         Matter.Body.applyForce(body, body.position, {
           x: tangentX * f,
@@ -2751,11 +2788,11 @@ export class RaceSimulation {
 
     if (!pig.grounded) return;
     const grip = pig.surface === 'oil' ? 0.34 : pig.surface === 'mud' ? 0.68 : 1.0;
-    const flatSpeed = 2.86 + mt * 0.28;
-    const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.0009 * skisMod : 0;
+    const flatSpeed = (2.86 + mt * 0.28) * hp;
+    const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.0009 * skisMod * hp : 0;
     const speedGap = Math.max(0, flatSpeed - body.velocity.x);
     if (speedGap > 0) {
-      const f = (0.00052 * (0.3 + speedGap * 0.45) * grip + uphillComp) * body.mass;
+      const f = (0.00052 * hp * (0.3 + speedGap * 0.45) * grip + uphillComp) * body.mass;
       Matter.Body.applyForce(body, body.position, {
         x: tangentX * f,
         y: tangentY * f * 0.82,
@@ -2776,6 +2813,7 @@ export class RaceSimulation {
     const body = pig.body;
     if (!pig.grounded) return;
 
+    const hp = this.hyperPower;
     const mudGrip = 0.4 - mt * 0.18;
     const surfaceGrip =
       pig.surface === 'mud'
@@ -2788,19 +2826,19 @@ export class RaceSimulation {
               ? 1.12
               : 1.0;
 
-    const topFlat = 3.28 + mt * 0.28;
+    const topFlat = (3.28 + mt * 0.28) * hp;
     const targetSpeed = isDownhill
       ? topFlat * 1.16
       : isUphill
-        ? 2.78 - mt * 0.26
+        ? (2.78 - mt * 0.26) * hp
         : topFlat;
 
     const uphillStr = (1.35 - mt * 0.32) * skisMod;
-    const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.00094 * uphillStr : 0;
+    const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.00094 * uphillStr * hp : 0;
     const speedGap = Math.max(0, targetSpeed - body.velocity.x);
 
     if (speedGap > 0) {
-      const f = (0.00064 * (0.34 + speedGap * 0.46) * surfaceGrip + uphillComp) * body.mass;
+      const f = (0.00064 * hp * (0.34 + speedGap * 0.46) * surfaceGrip + uphillComp) * body.mass;
       Matter.Body.applyForce(body, body.position, {
         x: tangentX * f,
         y: tangentY * f * 0.82,
@@ -2820,14 +2858,15 @@ export class RaceSimulation {
     skisMod: number,
   ): void {
     const body = pig.body;
+    const hp = this.hyperPower;
     pig.actionCooldown = Math.max(0, pig.actionCooldown - dtSec);
 
     if (pig.grounded) {
-      const speedGap = Math.max(0, 2.55 - body.velocity.x);
+      const speedGap = Math.max(0, 2.55 * hp - body.velocity.x);
       if (speedGap > 0) {
         const f =
-          (0.00044 * (0.3 + speedGap * 0.45) +
-            (isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.0008 * skisMod : 0)) *
+          (0.00044 * hp * (0.3 + speedGap * 0.45) +
+            (isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.0008 * skisMod * hp : 0)) *
           body.mass;
         Matter.Body.applyForce(body, body.position, {
           x: tangentX * f,
@@ -2838,14 +2877,14 @@ export class RaceSimulation {
 
     const lowEnough = distToGround < 14;
     if (pig.actionCooldown <= 0 && lowEnough) {
-      const dartVx = 2.94 + mt * 0.26;
-      const skimVy = -1.68 + mt * 0.22;
+      const dartVx = (2.94 + mt * 0.26) * hp;
+      const skimVy = (-1.68 + mt * 0.22) * (this.chaosMode === 'hyper' ? 1.12 : 1.0);
       Matter.Body.setVelocity(body, {
-        x: Math.max(body.velocity.x + 0.42, dartVx),
+        x: Math.max(body.velocity.x + 0.42 * hp, dartVx),
         y: Math.min(body.velocity.y, skimVy),
       });
       pig.hopStretch = 0.85;
-      const baseCd = 0.54 - mt * 0.08;
+      const baseCd = (0.54 - mt * 0.08) * this.cdScale;
       pig.actionCooldown = baseCd;
       this.events.push({
         kind: 'flap_wing',
@@ -2857,13 +2896,13 @@ export class RaceSimulation {
     } else if (!pig.grounded && distToGround < 18 && body.velocity.y > 0) {
       const cushion = (0.00058 - mt * 0.00018) * body.mass;
       Matter.Body.applyForce(body, body.position, {
-        x: body.velocity.x < 3.05 ? 0.00018 * body.mass : 0,
+        x: body.velocity.x < 3.05 * hp ? 0.00018 * body.mass * hp : 0,
         y: -cushion,
       });
     }
   }
 
-  /** 8) Blink (Anime Instant Transmission) — Tune FAR (-1) <-> QUICK (+1) */
+  /** 8) Blink (Anime Instant Transmission) — Tune FAR (-1: ~155u long warps) <-> QUICK (+1: crisp short hops) */
   private stepBlink(
     pig: PigSimState,
     dtSec: number,
@@ -2874,28 +2913,66 @@ export class RaceSimulation {
     skisMod: number,
   ): void {
     const body = pig.body;
+    const hp = this.hyperPower;
 
-    // Active crouch windup (~0.28s) before instant forward warp!
+    // Brief subtle post-warp landing recovery beat (~0.22s)
+    if (pig.blinkRecoverTimer > 0) {
+      Matter.Body.setVelocity(body, {
+        x: body.velocity.x * 0.94,
+        y: body.velocity.y,
+      });
+      return;
+    }
+
+    // Active crouch windup (~0.30s) before instant forward warp!
     if (pig.blinkWindup > 0) {
       pig.blinkWindup -= dtSec;
       Matter.Body.setVelocity(body, {
-        x: body.velocity.x * 0.94,
+        x: body.velocity.x * 0.9,
         y: body.velocity.y,
       });
       if (pig.blinkWindup <= 0) {
         const fromX = body.position.x;
         const fromY = body.position.y;
-        const warpDist = 96 - mt * 30; // 126u (FAR) .. 66u (QUICK)
+        // FAR (mt=-1) => ~160u, Neutral (mt=0) => ~108u, QUICK (mt=+1) => ~56u
+        let warpDist = (108 - mt * 52) * (this.chaosMode === 'hyper' ? 1.18 : 1.0);
+
+        // HILL Counter: reduce warp distance when blinking uphill!
+        const probeX = Math.min(this.track.finishX + 18, fromX + warpDist);
+        const fromGroundY = sampleHeightAt(this.track.samples, this.track.sampleStep, fromX);
+        const probeGroundY = sampleHeightAt(this.track.samples, this.track.sampleStep, probeX);
+        if (isUphill || probeGroundY < fromGroundY - 7) {
+          warpDist *= 0.72;
+        }
+
         const targetX = Math.min(this.track.finishX + 18, fromX + warpDist);
         const safeY = this.clampSafePosition(targetX, pig.bodyHeight);
+        const targetSample = sampleSurfaceAt(this.track, targetX);
+
+        // MUD & SLIME Landing Counter: heavier momentum drag when warping directly into mud or slime!
+        const landedOnSlime = this.slimePatches.some(
+          (p) => Math.abs(targetX - p.x) <= p.radius + 4,
+        );
+        const landedInMuck = targetSample.surface === 'mud' || landedOnSlime;
 
         Matter.Body.setPosition(body, { x: targetX, y: safeY });
-        Matter.Body.setAngle(body, sampleSurfaceAt(this.track, targetX).slopeRad * 0.45);
+        Matter.Body.setAngle(body, targetSample.slopeRad * 0.45);
         Matter.Body.setAngularVelocity(body, 0);
+
+        const exitVx = landedInMuck
+          ? Math.max(0.75, Math.min(1.45 * hp, body.velocity.x * 0.45))
+          : Math.max(1.75 * hp, Math.min(2.85 * hp, body.velocity.x + 0.15 * hp));
         Matter.Body.setVelocity(body, {
-          x: Math.max(2.35, Math.min(3.75, body.velocity.x + 0.45)),
-          y: -0.3,
+          x: exitVx,
+          y: -0.25,
         });
+
+        if (landedOnSlime) {
+          pig.slimeSlowTimer = Math.max(pig.slimeSlowTimer, 1.4);
+          pig.slimeSlowFactor = Math.min(pig.slimeSlowFactor, 0.6);
+        }
+
+        pig.blinkRecoverTimer = 0.22;
 
         this.blinkTrails.push({
           id: this.nextPhenomenonId++,
@@ -2910,7 +2987,8 @@ export class RaceSimulation {
         this.counterStats.blinkWarps += 1;
         this.events.push({ kind: 'blink_warp', x: targetX, y: safeY, pigIndex: pig.index });
 
-        const baseCd = 2.38 - mt * 0.78; // 3.16s (FAR) .. 1.60s (QUICK)
+        // Fair proportional cooldown: FAR ~5.50s, Neutral ~4.35s, QUICK ~3.20s (faster in HYPER!)
+        const baseCd = (4.35 - mt * 1.15) * this.cdScale;
         pig.actionCooldown = this.rng.range(baseCd * 0.92, baseCd * 1.08);
       }
       return;
@@ -2918,18 +2996,18 @@ export class RaceSimulation {
 
     pig.actionCooldown -= dtSec;
     if (pig.actionCooldown <= 0 && body.position.x > this.track.gateX + 42) {
-      pig.blinkWindup = 0.28;
+      pig.blinkWindup = 0.3;
       return;
     }
 
     // Modest base trot between warps
     if (!pig.grounded) return;
-    const grip = pig.surface === 'oil' ? 0.34 : pig.surface === 'mud' ? 0.62 : 1.0;
-    const flatSpeed = 2.48 + mt * 0.14;
-    const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.00084 * skisMod : 0;
+    const grip = pig.surface === 'oil' ? 0.34 : pig.surface === 'mud' ? 0.5 : 1.0;
+    const flatSpeed = (2.08 + mt * 0.14) * hp;
+    const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.0008 * skisMod * hp : 0;
     const speedGap = Math.max(0, flatSpeed - body.velocity.x);
     if (speedGap > 0) {
-      const f = (0.00046 * (0.3 + speedGap * 0.44) * grip + uphillComp) * body.mass;
+      const f = (0.00044 * hp * (0.3 + speedGap * 0.44) * grip + uphillComp) * body.mass;
       Matter.Body.applyForce(body, body.position, {
         x: tangentX * f,
         y: tangentY * f * 0.82,
@@ -2949,6 +3027,8 @@ export class RaceSimulation {
     skisMod: number,
   ): void {
     const body = pig.body;
+    const hp = this.hyperPower;
+    const hyperChargeMult = this.chaosMode === 'hyper' ? 1.45 : 1.0;
 
     // Charge Mini-Turbo when riding down slopes or slick terrain!
     if (pig.grounded && pig.kartTurboTimer <= 0) {
@@ -2961,7 +3041,10 @@ export class RaceSimulation {
               ? 0.55
               : 0;
       if (chargeRate > 0) {
-        pig.kartCharge = Math.min(1, pig.kartCharge + chargeRate * dtSec * (1.1 - mt * 0.18));
+        pig.kartCharge = Math.min(
+          1,
+          pig.kartCharge + chargeRate * dtSec * (1.1 - mt * 0.18) * hyperChargeMult,
+        );
         if (pig.kartCharge > 0.28 && pig.kartSparkTimer <= 0) {
           pig.kartSparkTimer = 0.12;
           this.events.push({
@@ -2978,9 +3061,9 @@ export class RaceSimulation {
       if (pig.kartCharge >= 1) {
         pig.kartCharge = 0;
         pig.kartTurboTimer = 0.95 - mt * 0.2; // 1.15s (TURBO) .. 0.75s (GRIP)
-        const kick = 1.15 - mt * 0.3; // 1.45 (TURBO) .. 0.85 (GRIP)
+        const kick = (1.15 - mt * 0.3) * hp; // 1.45 (TURBO) .. 0.85 (GRIP)
         Matter.Body.setVelocity(body, {
-          x: Math.min(5.2 - mt * 0.4, body.velocity.x + kick),
+          x: Math.min((5.2 - mt * 0.4) * hp, body.velocity.x + kick),
           y: body.velocity.y,
         });
         this.counterStats.kartTurbos += 1;
@@ -2996,7 +3079,8 @@ export class RaceSimulation {
 
     if (!pig.grounded) return;
 
-    const mudGrip = 0.34 + mt * 0.2; // 0.14 (TURBO) .. 0.54 (GRIP)
+    // Softened mud penalty: mud clearly slows Kart down as its weakness, but Kart steadily powers through!
+    const mudGrip = 0.48 + mt * 0.16; // 0.32 (TURBO) .. 0.64 (GRIP)
     const surfaceGrip =
       pig.surface === 'mud'
         ? mudGrip
@@ -3007,21 +3091,21 @@ export class RaceSimulation {
             : 1.0;
 
     const turboActive = pig.kartTurboTimer > 0;
-    const baseFlat = 3.24 - mt * 0.1;
+    const baseFlat = (3.24 - mt * 0.1) * hp;
     const targetSpeed = turboActive
-      ? 4.75 - mt * 0.38
+      ? (4.75 - mt * 0.38) * hp
       : isDownhill
         ? baseFlat * (1.2 - mt * 0.05)
         : isUphill
-          ? 2.58 + mt * 0.32
+          ? (2.58 + mt * 0.32) * hp
           : baseFlat;
 
     const uphillStr = (1.1 + mt * 0.32) * skisMod;
-    const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.0009 * uphillStr : 0;
+    const uphillComp = isUphill ? Math.abs(Math.sin(pig.slopeRad)) * 0.0009 * uphillStr * hp : 0;
     const speedGap = Math.max(0, targetSpeed - body.velocity.x);
 
     if (speedGap > 0) {
-      const accelBase = turboActive ? 0.00092 : 0.00062;
+      const accelBase = (turboActive ? 0.00092 : 0.00062) * hp;
       const f = (accelBase * (0.34 + speedGap * 0.46) * surfaceGrip + uphillComp) * body.mass;
       Matter.Body.applyForce(body, body.position, {
         x: tangentX * f,
@@ -3081,7 +3165,8 @@ export class RaceSimulation {
 
     const raceSpan = Math.max(1, this.track.finishX - this.track.startX);
     this.results = sorted.map((pig, idx) => {
-      const progress = Math.max(0, Math.min(1, (pig.body.position.x - this.track.startX) / raceSpan));
+      const rawProg = Math.max(0, Math.min(1, (pig.body.position.x - this.track.startX) / raceSpan));
+      const progress = pig.finished ? 1 : Math.min(0.999, rawProg);
       return {
         pigIndex: pig.index,
         slotIndex: pig.slotIndex,
@@ -3108,8 +3193,9 @@ export class RaceSimulation {
   }
 
   public getPigProgress(pig: PigSimState): number {
+    if (pig.finished) return 1;
     const span = Math.max(1, this.track.finishX - this.track.startX);
-    return Math.max(0, Math.min(1, (pig.body.position.x - this.track.startX) / span));
+    return Math.max(0, Math.min(0.999, (pig.body.position.x - this.track.startX) / span));
   }
 
   public destroy(): void {

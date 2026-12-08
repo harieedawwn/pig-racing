@@ -222,6 +222,7 @@ class SwineSpeedwayApp {
       backNavigation.setScreen('TITLE');
     }
     this.clearUI();
+    this.clearRaceStage();
     await this.ensureTitleBackdrop();
 
     const signpost = new SignpostUI(

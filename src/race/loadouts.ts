@@ -17,7 +17,6 @@ export type ItemId =
   | 'coil'
   | 'magnet'
   | 'chili'
-  | 'horn'
   | 'fan'
   | 'anchor'
   | 'balloon'
@@ -27,7 +26,7 @@ export type ItemId =
   | 'swap';
 
 export type TuneLevel = 1 | 2 | 3 | 4 | 5;
-export type ChaosMode = 'std' | 'wild';
+export type ChaosMode = 'normal' | 'wild' | 'hyper';
 export type BotStyleId = 'bruiser' | 'flyer' | 'slick';
 
 export interface PigLoadout {
@@ -247,16 +246,6 @@ export const ITEM_SPECS: readonly ItemSpec[] = [
     tuneRightIcon: 'tune-burn',
   },
   {
-    id: 'horn',
-    label: 'Horn',
-    effectHint: 'Horn: Shockwave drops flyers & rivals',
-    tuneHint: 'BLAST: close shove  |  WIDE: big radius',
-    tuneLeftLabel: 'BLAST',
-    tuneRightLabel: 'WIDE',
-    tuneLeftIcon: 'tune-blast',
-    tuneRightIcon: 'tune-wide',
-  },
-  {
     id: 'fan',
     label: 'Fan',
     effectHint: 'Fan: Tail gust thrusts & blows back',
@@ -377,7 +366,7 @@ export function createDefaultRacers(humanPlayers: number): RacerConfig[] {
 
 /**
  * Deterministic Bot loadout builder based on its visible Bot Style icon
- * (BRUISER / FLYER / SLICK) across the 9x15 arsenal, optionally respecting Heat Cooldown locks.
+ * (BRUISER / FLYER / SLICK) across the 9x14 arsenal, optionally respecting Heat Cooldown locks.
  */
 export function buildBotLoadout(
   style: BotStyleId,
@@ -396,7 +385,7 @@ export function buildBotLoadout(
   };
 
   const itemPools: Record<BotStyleId, readonly ItemId[]> = {
-    bruiser: ['bumper', 'coil', 'horn', 'anchor', 'bomb'],
+    bruiser: ['bumper', 'coil', 'anchor', 'bomb'],
     flyer: ['glider', 'flame', 'balloon', 'fan', 'swap'],
     slick: ['skis', 'magnet', 'chili', 'slime', 'lasso'],
   };

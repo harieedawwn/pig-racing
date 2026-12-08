@@ -127,7 +127,7 @@ function smoothstep(t: number): number {
  */
 export function generateTrack(
   seed: number,
-  chaosMode: ChaosMode = 'std',
+  chaosMode: ChaosMode = 'normal',
   forcedModules?: readonly TerrainZoneKind[],
 ): TrackData {
   const rng = new SeededRNG(seed);
@@ -187,8 +187,8 @@ export function generateTrack(
     'start_barn',
   );
 
-  // Build exactly 10 middle terrain segments from the 8 distinct physical zone archetypes
-  // so every track naturally challenges ground, aerial, mud, water, and obstacle builds!
+  // Build 10 middle terrain segments (NORMAL/WILD) or 15 segments (HYPER = 1.5x track length)
+  // drawn from all 8 physical zone archetypes so every track challenges every build!
   const allMiddleTypes: readonly TerrainZoneKind[] = [
     'rolling_hills',
     'mud_pit',
@@ -200,16 +200,19 @@ export function generateTrack(
     'stream',
   ];
 
+  const targetSegmentCount = chaosMode === 'hyper' ? 15 : 10;
   let middleOrder: TerrainZoneKind[];
   if (forcedModules && forcedModules.length > 0) {
-    middleOrder = [...forcedModules].slice(0, 10);
-    while (middleOrder.length < 10) {
+    middleOrder = [...forcedModules].slice(0, targetSegmentCount);
+    while (middleOrder.length < targetSegmentCount) {
       middleOrder.push(allMiddleTypes[rng.int(0, allMiddleTypes.length - 1)]!);
     }
   } else {
-    const bonusA = allMiddleTypes[rng.int(0, allMiddleTypes.length - 1)]!;
-    const bonusB = allMiddleTypes[rng.int(0, allMiddleTypes.length - 1)]!;
-    middleOrder = rng.shuffle([...allMiddleTypes, bonusA, bonusB]);
+    const picked: TerrainZoneKind[] = [...allMiddleTypes];
+    while (picked.length < targetSegmentCount) {
+      picked.push(allMiddleTypes[rng.int(0, allMiddleTypes.length - 1)]!);
+    }
+    middleOrder = rng.shuffle(picked);
   }
 
   // Avoid placing two identical zones back-to-back for lively pacing
@@ -312,8 +315,8 @@ export function generateTrack(
         'cobble_hay',
       );
 
-      // Anti-gridlock spacing: 2–3 bales in STD, 3–4 in WILD with clean gaps so bales scatter cleanly
-      const baleCount = chaosMode === 'wild' ? rng.int(3, 4) : rng.int(2, 3);
+      // Anti-gridlock spacing: 2–3 bales in NORMAL, 3–4 in WILD/HYPER with clean gaps so bales scatter cleanly
+      const baleCount = chaosMode === 'wild' || chaosMode === 'hyper' ? rng.int(3, 4) : rng.int(2, 3);
       for (let b = 0; b < baleCount; b++) {
         const frac =
           baleCount === 1
@@ -410,7 +413,7 @@ export function generateTrack(
         endX: seg.endX - 20,
         windmillX: seg.startX + millRelX,
         groundY: seg.endY,
-        strength: chaosMode === 'wild' ? 1.25 : 1.0,
+        strength: chaosMode === 'hyper' ? 1.2 : chaosMode === 'wild' ? 1.25 : 1.0,
       });
     } else if (mod === 'stream') {
       // NEW ZONE: Shallow Creek — extinguishes Flame, slows heavy Roll, forces Burrow up, boosts Skis/Flap!

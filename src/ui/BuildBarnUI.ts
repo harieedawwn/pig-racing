@@ -234,8 +234,8 @@ export class BuildBarnUI {
       .join('');
 
     return `
-      <div class="barn-track-strip" aria-label="10-Segment Track Map">
-        <div class="barn-track-segs">${segsHtml}</div>
+      <div class="barn-track-strip" aria-label="${orderedZones.length}-Segment Track Map">
+        <div class="barn-track-segs" style="--seg-count: ${orderedZones.length};">${segsHtml}</div>
         <div class="barn-track-callout" id="barn-seg-callout">
           ${activeZone ? `${activeIdx + 1}:${activeLabel}` : ''}
         </div>

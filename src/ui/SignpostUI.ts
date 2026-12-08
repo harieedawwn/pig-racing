@@ -170,11 +170,17 @@ export class SignpostUI {
   }
 
   private toggleChaos(): void {
+    const next =
+      this.settings.chaosMode === 'normal'
+        ? 'wild'
+        : this.settings.chaosMode === 'wild'
+          ? 'hyper'
+          : 'normal';
     this.settings = {
       ...this.settings,
-      chaosMode: this.settings.chaosMode === 'std' ? 'wild' : 'std',
+      chaosMode: next,
     };
-    foleyAudio.playWoodKnock(this.settings.chaosMode === 'wild' ? 3 : 0);
+    foleyAudio.playWoodKnock(next === 'hyper' ? 4 : next === 'wild' ? 2 : 0);
     this.callbacks.onUpdateSettings(this.settings);
     this.render();
   }
@@ -424,13 +430,16 @@ export class SignpostUI {
                 <button
                   type="button"
                   id="btn-settings-chaos"
-                  class="wood-chip-btn${chaosMode === 'wild' ? ' wood-chip-btn--danger' : ' wood-chip-btn--amber'}"
+                  class="wood-chip-btn${chaosMode === 'hyper' ? ' wood-chip-btn--danger is-confirming' : chaosMode === 'wild' ? ' wood-chip-btn--danger' : ' wood-chip-btn--amber'}"
                 >
-                  ${renderPixelTextSvg(chaosMode === 'wild' ? 'WILD' : 'STD', {
-                    fill: PALETTE.creamLight,
-                    scale: 2,
-                    letterSpacing: 1,
-                  })}
+                  ${renderPixelTextSvg(
+                    chaosMode === 'hyper' ? 'HYPER' : chaosMode === 'wild' ? 'WILD' : 'NORMAL',
+                    {
+                      fill: chaosMode === 'hyper' ? PALETTE.bootYellowLight : PALETTE.creamLight,
+                      scale: 2,
+                      letterSpacing: 1,
+                    },
+                  )}
                   <span class="sr-only">${chaosMode.toUpperCase()}</span>
                 </button>
               </div>

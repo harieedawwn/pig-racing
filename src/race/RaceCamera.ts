@@ -82,51 +82,63 @@ export class RaceCamera {
       const active = pigs.filter((p) => !p.finished);
       const pool = active.length > 0 ? active : [...pigs];
       const byLead = [...pool].sort((a, b) => b.body.position.x - a.body.position.x);
+      const leader = byLead[0]!;
+      const frontX = leader.body.position.x;
 
-      // Weight strongly toward the front/contested cluster
-      const weights = [0.46, 0.30, 0.16, 0.08];
+      // Weight firmly around the leading group (1st-2nd or tight front battle cluster).
+      // Never drift backward to chase a lagging straggler far behind the leader!
+      const baseWeights = [0.64, 0.26, 0.10, 0.0];
+      const maxClusterGap = isPortrait ? 135 : 195;
       let wSum = 0;
       let weightedX = 0;
       let weightedY = 0;
       let weightedVx = 0;
+      let clusterBackX = frontX;
 
       for (let i = 0; i < byLead.length; i++) {
         const pig = byLead[i]!;
-        const w = weights[i] ?? 0.08;
+        const baseW = baseWeights[i] ?? 0;
+        if (baseW <= 0) continue;
+        const behind = Math.max(0, frontX - pig.body.position.x);
+        const proximity = i === 0 ? 1 : Math.max(0, 1 - behind / maxClusterGap);
+        const w = baseW * proximity;
+        if (w <= 0.001) continue;
         weightedX += pig.body.position.x * w;
         weightedY += pig.body.position.y * w;
         weightedVx += Math.max(0, pig.body.velocity.x) * w;
         wSum += w;
+        if (pig.body.position.x < clusterBackX) {
+          clusterBackX = pig.body.position.x;
+        }
       }
 
       const packX = weightedX / Math.max(0.001, wSum);
       const packY = weightedY / Math.max(0.001, wSum);
       const packVx = weightedVx / Math.max(0.001, wSum);
 
-      // Smooth velocity lookahead so upcoming jumps & mud pits are clearly visible
-      const leadScale = isPortrait ? 14 : 24;
-      const lead = Math.max(26, Math.min(isPortrait ? 64 : 96, packVx * leadScale + 22));
+      // Subtle dynamic zoom-out based ONLY on the active front battle cluster
+      const spreadX = Math.max(0, frontX - clusterBackX);
+      const maxZoom = isPortrait ? 0.96 : 1.0;
+      const minZoom = isPortrait ? 0.76 : 0.80;
+      const desiredSpreadZoom = (logicalViewW * 0.56) / Math.max(120, spreadX + 155);
+      targetZoom = Math.max(minZoom, Math.min(maxZoom, desiredSpreadZoom));
+
+      // Smooth velocity lookahead so upcoming hills, mud & ramps are clearly visible
+      const visibleW = logicalViewW / targetZoom;
+      const leadScale = isPortrait ? 14 : 22;
+      const lead = Math.max(24, Math.min(visibleW * 0.18, packVx * leadScale + 20));
       targetX = packX + lead;
+
+      // Hard framing clamp: keep the leader cleanly inside 25%-55% of screen width!
+      // screenFrac = 0.5 + (frontX - targetX) / visibleW
+      // <= 0.55 => targetX >= frontX - 0.05 * visibleW
+      // >= 0.25 => targetX <= frontX + 0.25 * visibleW
+      const minTargetX = frontX - visibleW * 0.05;
+      const maxTargetX = frontX + visibleW * 0.25;
+      targetX = Math.max(minTargetX, Math.min(maxTargetX, targetX));
 
       const groundY = sampleHeightAt(this.track.samples, this.track.sampleStep, targetX);
       targetY = packY * 0.42 + (groundY - 36) * 0.58;
-
-      // Subtle dynamic zoom-out based on top-3 pack spread (clamped to stay crisp & readable!)
-      const frontX = byLead[0]!.body.position.x;
-      const clusterBack = byLead[Math.min(2, byLead.length - 1)]!.body.position.x;
-      const spreadX = Math.max(0, frontX - clusterBack);
-      const maxZoom = isPortrait ? 0.96 : 1.0;
-      const minZoom = isPortrait ? 0.72 : 0.76;
-      const desiredSpreadZoom = (logicalViewW * 0.58) / Math.max(120, spreadX + 160);
-      targetZoom = Math.max(minZoom, Math.min(maxZoom, desiredSpreadZoom));
-
-      // Keep the leading pig comfortably inside the right edge even during breakaways on portrait phones
-      const halfVisW = (logicalViewW * 0.5) / targetZoom;
-      const leaderRightMargin = isPortrait ? 52 : 76;
-      const minTargetForLeader = frontX - Math.max(24, halfVisW - leaderRightMargin);
-      if (targetX < minTargetForLeader) {
-        targetX = minTargetForLeader;
-      }
     }
 
     // Clamp zoom & horizontal bounds cleanly inside extended [-512, worldEndX + 512] terrain
